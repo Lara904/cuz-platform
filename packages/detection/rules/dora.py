@@ -17,9 +17,10 @@ RETURN [tp.id] AS node_ids, [tp.name] AS node_names
 )
 
 # P2.13 (DEC-008) : risque de concentration ICT (DORA Art. 29) --- un même prestataire
-# (THIRD_PARTY) supporte 3+ fonctions/processus métier critiques via SUPPORTS (BUSINESS_FUNCTION
-# ou BUSINESS_PROCESS, posés manuellement en P1.16 via business_process_loader.py en l'absence de
-# ServiceNow ; le mapping cmdb_rel_ci -> SUPPORTS reste à écrire, cf. DEC-008).
+# (THIRD_PARTY) supporte 3+ fonctions/processus métier critiques, à l'origine via SUPPORTS
+# (BUSINESS_FUNCTION ou BUSINESS_PROCESS, posés manuellement en P1.16 via
+# business_process_loader.py en l'absence de ServiceNow). Voir le paragraphe DEC-011 plus bas :
+# le mapping cmdb_rel_ci est depuis écrit et vérifié en conditions réelles.
 #
 # criticality_raw doit être une propriété Neo4j native pour être filtrable ici : le guide P2.13
 # l'utilisait comme tel (bf.criticality_raw) sans qu'aucun code ne le promeuve jamais hors de

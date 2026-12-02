@@ -172,16 +172,14 @@ class ServiceNowMapper:
         avant de construire l'id, qu'il s'agisse du format objet réel du PDI ou
         d'une chaîne simple (compat tests existants / autres instances).
 
-        Limite assumée, à lever une fois un PDI accessible pour vérifier en
-        conditions réelles : le sys_id de `type` (référence vers
-        cmdb_rel_type) reste illisible sans une requête supplémentaire sur
-        cmdb_rel_type. Sans accès à un PDI pour inspecter ce que cette table
-        contient réellement, toute relation est mappée en EdgeType.DEPENDS_ON
-        -- la sémantique par défaut de ServiceNow ("Depends on::Used by") et
-        celle de la quasi-totalité des relations du seed AcmeCorp
-        (scripts/seed_servicenow.py). Le sys_id du type est conservé dans
-        attributes pour ne pas perdre l'information, en vue d'un futur
-        raffinement."""
+        Limite partiellement levée (DEC-011) : vérifié sur le PDI réel de Lara (dev421064),
+        aucun des 10 types cmdb_rel_type réels ne s'appelle "Supports" -- le plus proche est
+        "Depends on::Used by", déjà la sémantique par défaut utilisée ici. Toute relation
+        continue d'être mappée en EdgeType.DEPENDS_ON sans résoudre individuellement le sys_id
+        de `type`, non plus faute d'accès au PDI, mais parce que la résolution fine n'apporterait
+        rien de plus pour l'instant -- les deux expriment la même réalité de risque (cf.
+        packages/detection/rules/dora.py). Le sys_id du type reste conservé dans attributes en
+        vue d'un futur raffinement si une distinction plus fine s'avère nécessaire."""
         parent_id = _ref_value(rec.get("parent"))
         child_id = _ref_value(rec.get("child"))
         if not parent_id or not child_id:

@@ -11,12 +11,14 @@ DEC-008), export réglementaire.
       CSV concurrent (voir DEC-008 : le guide en proposait un différent, divergent du format déjà
       en place).
 
-⚠️ Limite assumée (DEC-008), héritée du guide lui-même : sans l'instance ServiceNow (désactivée
-depuis P2.1) ni le mapping cmdb_rel_ci → SUPPORTS (toujours pas écrit, FIX-1/P1.16), les fonctions
-supportées listées ici ne reflètent que les BUSINESS_PROCESS posés manuellement par
-business_process_loader.py, jamais une relation CMDB réelle. Le registre et la détection
-fonctionnent correctement sur les arêtes SUPPORTS qui existent, quelle que soit leur origine ---
-mais leur complétude dépend de cette donnée d'entrée, hors périmètre de ce fichier.
+Mise à jour (DEC-011/012) : l'instance ServiceNow a été recréée et le mapping cmdb_rel_ci est
+écrit (packages/connectors/servicenow/mapper.py::map_relationship) --- vérifié en conditions
+réelles sur le PDI de Lara (dev421064). Les relations CMDB réelles arrivent en EdgeType.DEPENDS_ON
+(pas SUPPORTS : aucun type cmdb_rel_ci réel ne s'appelle "Supports", cf. DEC-011), donc le registre
+et la détection de concentration acceptent les deux edge_type. Les fonctions supportées listées
+ici reflètent soit les BUSINESS_PROCESS manuels de P1.16 (SUPPORTS), soit les relations CMDB
+réelles synchronisées depuis ServiceNow (DEPENDS_ON) --- leur complétude dépend toujours de ce qui
+a été effectivement synchronisé ou saisi, hors périmètre de ce fichier.
 """
 
 import json
