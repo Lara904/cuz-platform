@@ -66,8 +66,8 @@ export default function DoraCompliancePage() {
         <h2 className="mb-3 text-lg font-semibold">Registre des tiers</h2>
         <DoraRegisterTable providers={registerData?.register ?? []} loading={registerLoading} />
         <p className="mt-2 text-xs text-slate-500">
-          Les fonctions supportées proviennent des arêtes SUPPORTS actuellement dans le graphe
-          (chargement manuel tant que le mapping CMDB ServiceNow n&apos;est pas en place).
+          Les fonctions supportées proviennent des arêtes SUPPORTS (saisie manuelle P1.16) et
+          DEPENDS_ON (mapping CMDB ServiceNow, DEC-011) actuellement dans le graphe.
         </p>
       </section>
     </main>
