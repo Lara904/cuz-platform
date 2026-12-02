@@ -134,6 +134,49 @@ def test_map_relationship_returns_none_without_child():
     assert mapper.map_relationship({"sys_id": "rel003", "parent": "tp001"}) is None
 
 
+def test_map_relationship_dehydrates_reference_field_objects():
+    """Régression DEC-012, point 4 : avec sysparm_display_value=false (seul
+    réglage posé par connector.py), un champ de référence ServiceNow (parent/
+    child sur cmdb_rel_ci, vers cmdb_ci ; type, vers cmdb_rel_type) revient en
+    objet {"link": ..., "value": sys_id} -- pas en chaîne simple comme un champ
+    string/choice classique (busines_criticality). Avant le correctif,
+    source_id/target_id étaient construits avec cet objet tel quel, ne
+    matchant jamais l'id réel du nœud (servicenow:<sys_id>), d'où les arêtes
+    DEPENDS_ON jamais créées malgré des cmdb_rel_ci bien remontés côté
+    ServiceNow."""
+    mapper = ServiceNowMapper(TENANT)
+    rec = {
+        "sys_id": "rel001",
+        "parent": {
+            "link": "https://dev421064.service-now.com/api/now/table/cmdb_ci/tp001",
+            "value": "tp001",
+        },
+        "child": {
+            "link": "https://dev421064.service-now.com/api/now/table/cmdb_ci/app001",
+            "value": "app001",
+        },
+        "type": {
+            "link": "https://dev421064.service-now.com/api/now/table/cmdb_rel_type/somehash",
+            "value": "somehash",
+        },
+    }
+    edge = mapper.map_relationship(rec)
+    assert edge is not None
+    assert edge.source_id == "servicenow:tp001"
+    assert edge.target_id == "servicenow:app001"
+    assert edge.attributes["cmdb_rel_type_sys_id"] == "somehash"
+
+
+def test_map_relationship_returns_none_when_reference_value_empty():
+    mapper = ServiceNowMapper(TENANT)
+    rec = {
+        "sys_id": "rel004",
+        "parent": {"link": "https://dev421064.service-now.com/...", "value": ""},
+        "child": {"link": "https://dev421064.service-now.com/...", "value": "app001"},
+    }
+    assert mapper.map_relationship(rec) is None
+
+
 def test_mapper_third_party_vendor():
     mapper = ServiceNowMapper(TENANT)
     rec = {
@@ -158,6 +201,90 @@ def test_mapper_service_without_vendor_type_stays_application():
     rec = {"sys_id": "svc001", "name": "internal-billing"}
     node = mapper.map_ci("cmdb_ci_service", rec)
     assert node.node_type == NodeType.APPLICATION
+
+
+# ── business_criticality -> BUSINESS_FUNCTION (P2.13bis / DEC-011) ──────────────────
+
+
+def test_mapper_critical_service_becomes_business_function():
+    """business_criticality='1' (OOB ServiceNow : "1 - most critical") sur un
+    cmdb_ci_service interne doit promouvoir le nœud en BUSINESS_FUNCTION, avec
+    criticality_raw='critical' promu dans attributes pour être filtrable par
+    DORA-CONCENTRATION-001 (packages/graph/writer.py, NATIVE_PROMOTED_KEYS)."""
+    mapper = ServiceNowMapper(TENANT)
+    rec = {"sys_id": "svc002", "name": "SAP Payroll", "business_criticality": "1"}
+    node = mapper.map_ci("cmdb_ci_service", rec)
+    assert node.node_type == NodeType.BUSINESS_FUNCTION
+    assert node.attributes["criticality_raw"] == "critical"
+
+
+def test_mapper_somewhat_critical_service_becomes_business_function():
+    mapper = ServiceNowMapper(TENANT)
+    rec = {"sys_id": "svc003", "name": "CRM interne", "business_criticality": "2"}
+    node = mapper.map_ci("cmdb_ci_service", rec)
+    assert node.node_type == NodeType.BUSINESS_FUNCTION
+    assert node.attributes["criticality_raw"] == "high"
+
+
+def test_mapper_low_criticality_service_stays_application():
+    """criticality_raw='low' est bien calculé et conservé (traçabilité), mais ne
+    déclenche pas de promotion en BUSINESS_FUNCTION -- seul 'critical'/'high' le fait,
+    même vocabulaire que la règle Cypher DORA-CONCENTRATION-001."""
+    mapper = ServiceNowMapper(TENANT)
+    rec = {"sys_id": "svc004", "name": "Outil interne mineur", "business_criticality": "4"}
+    node = mapper.map_ci("cmdb_ci_service", rec)
+    assert node.node_type == NodeType.APPLICATION
+    assert node.attributes["criticality_raw"] == "low"
+
+
+def test_mapper_missing_business_criticality_stays_application():
+    """Valeur absente (le cas réel observé sur le PDI démo de Lara, non peuplé) : aucune
+    criticité devinée, le CI reste APPLICATION comme avant ce changement."""
+    mapper = ServiceNowMapper(TENANT)
+    rec = {"sys_id": "svc005", "name": "internal-billing"}
+    node = mapper.map_ci("cmdb_ci_service", rec)
+    assert node.node_type == NodeType.APPLICATION
+    assert node.attributes["criticality_raw"] is None
+
+
+def test_mapper_busines_criticality_typo_field_name_also_works():
+    """Confirmé par dump brut des champs sur le PDI réel de Lara (dev421064) : le champ
+    s'appelle `busines_criticality` (une seule "s") sur cette instance, pas
+    `business_criticality` -- coquille réelle de la donnée de démo ServiceNow, pas de
+    notre côté. On doit la reconnaître sans que ce soit documenté ailleurs que par ce
+    test et le commentaire du code."""
+    mapper = ServiceNowMapper(TENANT)
+    rec = {"sys_id": "svc006", "name": "SAP Payroll", "busines_criticality": "1"}
+    node = mapper.map_ci("cmdb_ci_service", rec)
+    assert node.node_type == NodeType.BUSINESS_FUNCTION
+    assert node.attributes["criticality_raw"] == "critical"
+
+
+def test_mapper_criticality_as_full_label_not_raw_code():
+    """Toujours confirmé sur le PDI réel : avec sysparm_display_value=false (déjà le
+    réglage de connector.py), ce champ ne renvoie pas le code brut "1" mais le libellé
+    entier "1 - most critical" -- value et display_value identiques dans le dump. Seul
+    le premier caractère est significatif, pas le texte complet du libellé."""
+    mapper = ServiceNowMapper(TENANT)
+    rec = {"sys_id": "svc007", "name": "SAP Payroll", "busines_criticality": "1 - most critical"}
+    node = mapper.map_ci("cmdb_ci_service", rec)
+    assert node.node_type == NodeType.BUSINESS_FUNCTION
+    assert node.attributes["criticality_raw"] == "critical"
+
+
+def test_mapper_third_party_vendor_ignores_business_criticality():
+    """Un prestataire tiers (u_vendor_type=third_party) reste THIRD_PARTY même si
+    business_criticality est renseigné -- c'est un prestataire, pas la fonction métier
+    qu'il supporte."""
+    mapper = ServiceNowMapper(TENANT)
+    rec = {
+        "sys_id": "tp003",
+        "name": "Acme-Payment-SaaS",
+        "u_vendor_type": "third_party",
+        "business_criticality": "1",
+    }
+    node = mapper.map_ci("cmdb_ci_service", rec)
+    assert node.node_type == NodeType.THIRD_PARTY
 
 
 @pytest.mark.live_integration("servicenow")
