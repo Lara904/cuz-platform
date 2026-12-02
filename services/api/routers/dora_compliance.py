@@ -44,7 +44,9 @@ _rule_dora_concentration_001 = make_rule(DORA_CONCENTRATION_001)
 
 REGISTER_CYPHER = """
 MATCH (tp:CuzNode {tenant_id: $tenant_id, node_type: 'THIRD_PARTY'})
-OPTIONAL MATCH (tp)-[:CUZ_EDGE {edge_type: 'SUPPORTS'}]->(bf:CuzNode {tenant_id: $tenant_id})
+OPTIONAL MATCH (tp)-[r:CUZ_EDGE]->(bf:CuzNode {tenant_id: $tenant_id})
+WHERE r.edge_type IN ['SUPPORTS', 'DEPENDS_ON']
+  AND bf.node_type IN ['BUSINESS_FUNCTION', 'BUSINESS_PROCESS']
 RETURN tp.name AS provider_name,
        tp.attributes AS provider_attrs,
        tp.exit_plan_status AS exit_plan_status,
