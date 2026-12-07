@@ -59,21 +59,27 @@ def verify_cross_tenant_leak(tenant_a: str, tenant_b: str) -> dict[str, Any]:
     ci-dessus, appliquée à chaque requête Cypher réellement enregistrée."""
     driver = Neo4jClient.get_driver()
     with driver.session() as session:
-        record_b = session.run(
-            "MATCH (n:CuzNode {tenant_id: $b}) WHERE n.tenant_id <> $b RETURN count(n) AS c",
-            b=tenant_b,
+        record = session.run(
+            """
+            MATCH (n:CuzNode {tenant_id: $tenant})-[]-(m:CuzNode)
+            WHERE m.tenant_id <> $tenant
+            RETURN count(DISTINCT m) AS c
+            """,
+            tenant=tenant_a,
         ).single()
-        record_a = session.run(
-            "MATCH (n:CuzNode {tenant_id: $a}) WHERE n.tenant_id <> $a RETURN count(n) AS c",
-            a=tenant_a,
+        record2 = session.run(
+            """
+            MATCH (n:CuzNode {tenant_id: $tenant})-[]-(m:CuzNode)
+            WHERE m.tenant_id <> $tenant
+            RETURN count(DISTINCT m) AS c
+            """,
+            tenant=tenant_b,
         ).single()
-        # RETURN count(n) renvoie toujours exactement une ligne (jamais aucune) ;
-        # .single() n'est Optional que par signature générique du driver neo4j.
-        assert record_b is not None and record_a is not None
-        mismatched_in_b = record_b["c"]
-        mismatched_in_a = record_a["c"]
+        assert record is not None and record2 is not None
+        leaked_from_a = record["c"]
+        leaked_from_b = record2["c"]
     return {
         "tenant_a": tenant_a,
         "tenant_b": tenant_b,
-        "cross_tenant_nodes_found": mismatched_in_a + mismatched_in_b,
+        "cross_tenant_nodes_found": leaked_from_a + leaked_from_b,
     }
