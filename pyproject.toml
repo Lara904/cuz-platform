@@ -37,6 +37,7 @@ addopts = '-v --tb=short'
 asyncio_mode = 'auto'
 markers = [
     'live_integration(service): interroge un vrai service (ServiceNow, Gitea, Entra ID, MinIO) ; ignoré si injoignable, exclu de la CI GitHub Actions',
+    'requires_live_graph_data: nécessite un Neo4j déjà peuplé avec les vraies données AcmeCorp (via run_scan.py local contre les connecteurs réels) ; le Neo4j de la CI GitHub Actions est toujours vide, donc exclu de la CI',
 ]
 
 [[tool.mypy.overrides]]
