@@ -1,0 +1,28 @@
+# sdk/pyproject.toml
+[project]
+name = "cuz-connector-sdk"
+version = "1.0.0"
+description = "SDK public pour écrire des connecteurs CUz tiers"
+requires-python = ">=3.10"
+dependencies = ["pydantic>=2.0"]
+
+[project.optional-dependencies]
+# Dépendances pour lancer les tests du SDK (pip install -e "sdk/[dev,examples]")
+dev = ["pytest>=8.0", "pytest-asyncio>=0.23.0"]
+# Dépendance propre au connecteur d'exemple (packages tiers réels : chacun ses deps)
+examples = ["feedparser>=6.0"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["cuz_connector_sdk*"]
+
+[tool.pytest.ini_options]
+# Rend `example_rss_connector` importable depuis sdk/examples/ sans __init__.py
+# à ce niveau (même mécanisme que pythonpath=["."] à la racine du monorepo).
+pythonpath = ["examples"]
+asyncio_mode = "auto"
+addopts = "-v --tb=short"
