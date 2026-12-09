@@ -29,7 +29,7 @@ def _driver(counts_by_tenant: dict[str, int]) -> Any:
             return False
 
         def run(self, _cypher: str, **kwargs: Any) -> _Result:
-            tenant = kwargs.get("a") or kwargs.get("b")
+            tenant = kwargs.get("tenant")
             return _Result(counts_by_tenant.get(tenant, 0))
 
     return SimpleNamespace(session=_Session)
