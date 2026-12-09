@@ -47,6 +47,11 @@ NATIVE_PROMOTED_KEYS = [
     # native filtrable en Cypher, alors que business_process_loader.py (P1.16) ne le pose que
     # dans attributes (JSON) — même bug que port_22_exposed/is_admin avant eux, corrigé ici.
     "criticality_raw",
+    # P2.16 : has_weak_cipher (CryptoScanMapper) et retention_years (MinIOMapper) doivent être
+    # filtrables nativement pour la priorisation Mosca et la détection TLS/CBC faible — même
+    # correction que port_22_exposed/is_admin avant eux, appliquée dès l'introduction du connecteur.
+    "has_weak_cipher",
+    "retention_years",
 ]
 
 # Neo4j n'accepte pas les maps comme valeur de propriété : la criticité DICT

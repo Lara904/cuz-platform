@@ -23,3 +23,6 @@ splink>=5.0
 pandas>=2.0
 # Agents zero-trust + JIT Access (P2.11, packages/agents/vault_jit_client.py)
 hvac>=2.1
+# Inventaire cryptographique (P2.16, packages/connectors/crypto_scan/)
+sslyze>=5.2
+cryptography>=42.0

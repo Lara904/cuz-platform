@@ -1,0 +1,30 @@
+[
+  {
+    "host": "legacy.acmecorp.local",
+    "port": 443,
+    "protected_node_id": "terraform:aws_acm_certificate.expired_cert",
+    "protected_node_name": "legacy.acmecorp.local",
+    "scan_result": {
+      "accepted_protocols": ["TLSv1.2"],
+      "accepted_ciphers": ["TLS_RSA_WITH_AES_128_CBC_SHA"],
+      "certificate": {
+        "key_size": 2048,
+        "signature_algorithm": "sha256WithRSAEncryption"
+      }
+    }
+  },
+  {
+    "host": "backend.acmecorp.local",
+    "port": 443,
+    "protected_node_id": "terraform:kubernetes_deployment.backend",
+    "protected_node_name": "backend",
+    "scan_result": {
+      "accepted_protocols": ["TLSv1.2", "TLSv1.3"],
+      "accepted_ciphers": ["TLS_AES_256_GCM_SHA384"],
+      "certificate": {
+        "key_size": 4096,
+        "signature_algorithm": "sha384WithRSAEncryption"
+      }
+    }
+  }
+]

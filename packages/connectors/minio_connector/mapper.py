@@ -16,6 +16,11 @@ class MinIOMapper:
         contains_pii = any(
             obj.get("tags", {}).get("contains_pii") == "true" for obj in raw.get("objects", [])
         )
+        # P2.16 : tag bucket "retention_years" (posé manuellement via `mc tag set`, cf.
+        # docs/known-limits.md — aucune API MinIO native ne déclare une durée de rétention
+        # métier) -> attributes["retention_years"], lu par la priorisation Mosca.
+        retention_raw = raw.get("tags", {}).get("retention_years")
+        retention_years = int(retention_raw) if str(retention_raw or "").isdigit() else None
         return CuzNode(
             tenant_id=self.tenant_id,
             node_type=NodeType.STORAGE,
@@ -32,6 +37,7 @@ class MinIOMapper:
                 "object_count": len(raw.get("objects", [])),
                 "endpoint": raw.get("endpoint"),
                 "creation_date": raw.get("creation_date"),
+                "retention_years": retention_years,
             },
             tags={
                 **raw.get("tags", {}),

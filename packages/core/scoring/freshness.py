@@ -16,6 +16,7 @@ HALF_LIFE_DAYS: dict[NodeType, int] = {
     NodeType.THIRD_PARTY: 90,
     NodeType.DATABASE: 14,
     NodeType.CLUSTER: 7,
+    NodeType.CRYPTO_ASSET: 30,  # P2.16 : config TLS/certificats, change peu souvent
 }
 DEFAULT_HALF_LIFE = 14  # Jours, si le type n'est pas spécifié
 

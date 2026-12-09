@@ -13,6 +13,7 @@ DEFAULT_SOURCE_WEIGHTS: dict[str, float] = {
     "gitea": 0.88,  # ← AJOUTER
     "cloud_detection": 0.85,  # alertes Defender (même ordre que sentinel)
     "vuln_scanner": 0.85,  # scanner de vulnérabilités (même ordre que cloud_detection)
+    "crypto_scan": 0.85,  # P2.16 : scan TLS/certificats, observation réseau directe
     "manual": 0.80,  # saisie humaine (ex: BIA, processus métier) — comparable à la CMDB
 }
 

@@ -3,6 +3,7 @@ import uuid
 from typing import Any
 
 from packages.connectors.cloud_detection.mapper import CloudDetectionMapper
+from packages.connectors.crypto_scan.mapper import CryptoScanMapper
 from packages.connectors.entra_id.mapper import EntraIDMapper
 from packages.connectors.gitea.mapper import GiteaMapper
 from packages.connectors.kubernetes.mapper import KubernetesMapper
@@ -41,6 +42,8 @@ class Normalizer:
                 self._mappers[key] = CloudDetectionMapper(tenant_id)
             elif source == "vuln_scanner":
                 self._mappers[key] = VulnScannerMapper(tenant_id)
+            elif source == "crypto_scan":
+                self._mappers[key] = CryptoScanMapper(tenant_id)
         return self._mappers.get(key)
 
     @staticmethod
@@ -101,6 +104,16 @@ class Normalizer:
             if raw.raw_data.get("object_type") == "cve_finding":
                 node = self._stamp(mapper.map_cve(raw.raw_data["record"]))
                 results.append(self._wrap(raw, node=node))
+
+        elif raw.source == "crypto_scan":
+            # protected_node_id vient déjà du connecteur (fait de configuration, pas une lecture
+            # du graphe — cf. packages/connectors/crypto_scan/connector.py) : pas besoin de Neo4j
+            # ici pour poser l'arête SECURES, même principe que gitea (node + edge, même event).
+            if raw.raw_data.get("object_type") == "crypto_asset":
+                crypto_node = self._stamp(mapper.map_crypto_asset(raw.raw_data))
+                results.append(self._wrap(raw, node=crypto_node))
+                edge = mapper.map_secures_edge(crypto_node, raw.raw_data["protected_node_id"])
+                results.append(self._wrap(raw, edge=edge))
 
         elif raw.source == "kubernetes":
             # Un pod part avec son namespace et son cluster, et leurs arêtes : tout dans
