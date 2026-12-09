@@ -86,7 +86,18 @@ def main() -> None:
     logger.info("Total RawEvents publiés : %d", published)
 
     # Étapes 2 et 3 : consumers qui s'arrêtent après idle_timeout secondes sans message
-    PipelineConsumer(bootstrap_servers=BOOTSTRAP).run(TENANT, idle_timeout=args.idle_timeout)
+    # BUG CORRIGÉ (P2.16) : le groupe "cuz-ingestion" par défaut s'est retrouvé avec un offset
+    # commité en avance sur une vingtaine de messages crypto_scan jamais réellement lus (constaté
+    # via rpk + un groupe neuf qui, lui, les retrouve et les traite correctement -- cf. diagnostic
+    # du 2026-12-09). Bascule définitive sur un group_id neuf pour repartir sur un état sain côté
+    # ingestion ; le réapprovisionnement complet depuis le début de cuz.raw.{tenant} est sans
+    # risque (MERGE idempotent -- juste plus long le temps de rattraper l'historique une fois).
+    # "cuz-graph-writer" n'a lui jamais montré cette dérive (LAG toujours à 0, cohérent avec
+    # chaque publication) : pas touché, pour éviter de rejouer tout cuz.normalized.{tenant}
+    # depuis le début (des centaines de milliers de messages) sans raison.
+    PipelineConsumer(bootstrap_servers=BOOTSTRAP, group_id="cuz-ingestion-v2").run(
+        TENANT, idle_timeout=args.idle_timeout
+    )
     GraphWriter(bootstrap_servers=BOOTSTRAP).run(TENANT, idle_timeout=args.idle_timeout)
 
     summarize()

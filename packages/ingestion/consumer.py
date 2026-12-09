@@ -88,15 +88,8 @@ class PipelineConsumer:
             self._to_dlq(tenant_id, raw_bytes, f"parse_error:{e}")
             return "parse_error"
 
-        if raw.source == "crypto_scan":  # DEBUG TEMPORAIRE
-            print(
-                f"[DEBUG] reçu crypto_scan event_id={raw.event_id} seen={raw.event_id in SEEN_EVENT_IDS}"
-            )
-
         # Idempotence
         if raw.event_id in SEEN_EVENT_IDS:
-            if raw.source == "crypto_scan":  # DEBUG TEMPORAIRE
-                print(f"[DEBUG] DUPLICATE {raw.event_id}")
             return "duplicate"
         SEEN_EVENT_IDS.add(raw.event_id)
 
@@ -105,19 +98,10 @@ class PipelineConsumer:
         while retries < self.max_retries:
             try:
                 # normalize() retourne une LISTE (nœuds ET arêtes)
-                normalized_list = self.normalizer.normalize(raw)
-                if raw.source == "crypto_scan":  # DEBUG TEMPORAIRE
-                    print(f"[DEBUG] normalize() -> {len(normalized_list)} événement(s)")
-                for normalized in normalized_list:
+                for normalized in self.normalizer.normalize(raw):
                     emit(normalized)
-                    if raw.source == "crypto_scan":  # DEBUG TEMPORAIRE
-                        print(
-                            f"[DEBUG] emit() OK pour node={normalized.node.id if normalized.node else None} edge={(normalized.edge.source_id, normalized.edge.target_id) if normalized.edge else None}"
-                        )
                 return "processed"
             except Exception as e:
-                if raw.source == "crypto_scan":  # DEBUG TEMPORAIRE
-                    print(f"[DEBUG] EXCEPTION: {e!r}")
                 retries += 1
                 if retries >= self.max_retries:
                     self._to_dlq(tenant_id, raw_bytes, f"normalize_error:{e}")
