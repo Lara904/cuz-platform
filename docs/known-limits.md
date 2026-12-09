@@ -231,3 +231,10 @@ Un endpoint réel non encore déclaré dans ce catalogue n'est simplement jamais
 `python -m packages.connectors.crypto_scan.cbom_cli --tenant acmecorp` lit le graphe à l'instant T et
 écrit `docs/cbom-export.json`. Il n'y a pas de republication automatique à chaque scan `crypto_scan` :
 un changement de suite de chiffrement n'apparaît dans le CBOM qu'au prochain export manuel.
+
+### Priorisation Mosca : aucun endpoint/affichage en continu, un script à la demande
+
+`python -m packages.connectors.crypto_scan.mosca_cli --tenant acmecorp` lit les nœuds STORAGE réels
+(`retention_years` doit être posé, cf. ci-dessus) et affiche le classement. Comme pour le CBOM,
+rien ne republie ou n'affiche ce classement automatiquement ailleurs (API, dashboard) : c'est un
+calcul à la demande, pas un flux.
