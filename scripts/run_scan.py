@@ -92,13 +92,21 @@ def main() -> None:
     # du 2026-12-09). Bascule définitive sur un group_id neuf pour repartir sur un état sain côté
     # ingestion ; le réapprovisionnement complet depuis le début de cuz.raw.{tenant} est sans
     # risque (MERGE idempotent -- juste plus long le temps de rattraper l'historique une fois).
-    # "cuz-graph-writer" n'a lui jamais montré cette dérive (LAG toujours à 0, cohérent avec
-    # chaque publication) : pas touché, pour éviter de rejouer tout cuz.normalized.{tenant}
-    # depuis le début (des centaines de milliers de messages) sans raison.
+    # CORRECTION (2026-12-09) : le raisonnement "cuz-graph-writer n'a jamais montré de dérive
+    # (LAG toujours à 0)" était le MÊME argument qui semblait valider "cuz-ingestion" avant que
+    # diag_consumer.py (groupe neuf) ne prouve que son offset était en réalité committé en avance
+    # sur ~20 messages jamais réellement traités -- un LAG à 0 signifie seulement "caught up au
+    # log end", pas "chaque message a été traité". cuz-graph-writer a subi le même historique de
+    # kills/redémarrages répétés pendant ce debugging ; rien ne garantit qu'il n'a pas le même
+    # biais sur les messages normalisés crypto_scan (CRYPTO_ASSET/SECURES) spécifiquement.
+    # Même bascule défensive que côté ingestion : groupe neuf, rattrapage complet et idempotent
+    # (MERGE) de cuz.normalized.{tenant} depuis le début.
     PipelineConsumer(bootstrap_servers=BOOTSTRAP, group_id="cuz-ingestion-v2").run(
         TENANT, idle_timeout=args.idle_timeout
     )
-    GraphWriter(bootstrap_servers=BOOTSTRAP).run(TENANT, idle_timeout=args.idle_timeout)
+    GraphWriter(bootstrap_servers=BOOTSTRAP, group_id="cuz-graph-writer-v2").run(
+        TENANT, idle_timeout=args.idle_timeout
+    )
 
     summarize()
 
