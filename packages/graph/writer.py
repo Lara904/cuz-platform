@@ -151,6 +151,20 @@ class GraphWriter:
             }
         )
         self.producer = Producer({"bootstrap.servers": bootstrap_servers})
+        # BUG CORRIGÉ (P2.16, même classe de bug que packages/ingestion/producer.py et
+        # PipelineConsumer._publish_normalized) : produce() sans on_delivery avalait tout
+        # échec de livraison vers cuz.quarantine/cuz.graph.mutations en silence.
+        self.mutation_delivery_failures = 0
+
+    def _on_mutation_delivery(self, err: Any, msg: Any) -> None:
+        if err is not None:
+            self.mutation_delivery_failures += 1
+            logger.error(
+                "Échec de livraison Kafka (topic=%s, key=%s) : %s",
+                msg.topic() if msg else "?",
+                msg.key() if msg else "?",
+                err,
+            )
 
     def _native_attrs(
         self, attributes: dict[str, Any], tags: dict[str, Any] | None = None
@@ -188,6 +202,7 @@ class GraphWriter:
             topic=f"cuz.quarantine.{event.tenant_id}",
             key=event.event_id.encode(),
             value=event.model_dump_json().encode(),
+            on_delivery=self._on_mutation_delivery,
         )
         self.producer.poll(0)
 
@@ -260,6 +275,7 @@ class GraphWriter:
             topic=topic,
             key=event.event_id.encode(),
             value=event.model_dump_json().encode(),
+            on_delivery=self._on_mutation_delivery,
         )
         self.producer.poll(0)
 
@@ -319,7 +335,18 @@ class GraphWriter:
                     self.consumer.commit(message=msg)
                 self.reconcile_owns(session)
             finally:
-                self.producer.flush(timeout=10)  # ne rien perdre en sortie
+                remaining = self.producer.flush(timeout=10)  # ne rien perdre en sortie
+                if remaining > 0:
+                    logger.warning(
+                        "%d message(s) encore en file après flush(timeout=10) sur "
+                        "cuz.quarantine/cuz.graph.mutations : livraison potentiellement incomplète.",
+                        remaining,
+                    )
+                if self.mutation_delivery_failures > 0:
+                    logger.error(
+                        "%d message(s) ont échoué à la livraison Kafka (voir logs d'erreur ci-dessus).",
+                        self.mutation_delivery_failures,
+                    )
                 self.consumer.close()
 
 
