@@ -3,7 +3,7 @@ import logging
 import os
 import socket
 from collections.abc import Callable
-from typing import cast
+from typing import Any, cast
 
 from confluent_kafka import Consumer, KafkaError, Producer
 
@@ -36,12 +36,26 @@ class PipelineConsumer:
         )
         self.dlq_producer = Producer({"bootstrap.servers": bootstrap_servers})
         self.normalized_producer = Producer({"bootstrap.servers": bootstrap_servers})
+        # BUG CORRIGÉ (P2.16, même classe de bug que packages/ingestion/producer.py) :
+        # produce() sans on_delivery avalait silencieusement tout échec de livraison vers
+        # cuz.normalized.{tenant_id} -- aucune exception, aucun DLQ, rien dans les logs.
+        self.normalized_delivery_failures = 0
 
     def _get_dlq_topic(self, tenant_id: str) -> str:
         return f"cuz.graph.mutations.{tenant_id}.dlq"
 
     def _get_normalized_topic(self, tenant_id: str) -> str:
         return f"cuz.normalized.{tenant_id}"
+
+    def _on_normalized_delivery(self, err: Any, msg: Any) -> None:
+        if err is not None:
+            self.normalized_delivery_failures += 1
+            logger.error(
+                "Échec de livraison Kafka vers cuz.normalized (topic=%s, key=%s) : %s",
+                msg.topic() if msg else "?",
+                msg.key() if msg else "?",
+                err,
+            )
 
     def _to_dlq(self, tenant_id: str, raw_bytes: bytes, reason: str) -> None:
         topic = self._get_dlq_topic(tenant_id)
@@ -56,6 +70,7 @@ class PipelineConsumer:
             # partition, dans l'ordre (nœuds avant arêtes).
             key=event.raw_event_id.encode(),
             value=event.model_dump_json().encode(),
+            on_delivery=self._on_normalized_delivery,
         )
         self.normalized_producer.poll(0)
 
@@ -119,7 +134,19 @@ class PipelineConsumer:
                 self.process(tenant_id, cast(bytes, msg.value()), on_normalized)
                 self.consumer.commit(message=msg)
         finally:
-            self.normalized_producer.flush(timeout=10)  # ne rien perdre en sortie
+            remaining = self.normalized_producer.flush(timeout=10)  # ne rien perdre en sortie
+            if remaining > 0:
+                logger.warning(
+                    "%d message(s) normalisé(s) encore en file après flush(timeout=10) : "
+                    "livraison potentiellement incomplète vers cuz.normalized.",
+                    remaining,
+                )
+            if self.normalized_delivery_failures > 0:
+                logger.error(
+                    "%d message(s) normalisé(s) ont échoué à la livraison Kafka "
+                    "(voir logs d'erreur ci-dessus).",
+                    self.normalized_delivery_failures,
+                )
             self.dlq_producer.flush(timeout=10)
             self.consumer.close()
 

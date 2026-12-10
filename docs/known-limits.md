@@ -181,3 +181,60 @@ Limites :
   Les monter depuis le dépôt (`opa run --server /policies`) serait une protection en profondeur, non faite ici
   (changement d'infra).
 - Le contrôle ajoute une requête `GET /v1/policies` par calcul complet.
+
+## Inventaire cryptographique / CBOM (P2.16)
+
+### Périmètre honnête : ce que `crypto_scan` scanne réellement, et ce qu'il ne scanne pas
+
+**Scannable** (observé réellement, via sslyze/X.509, ou déjà lu par le connecteur Gitea) :
+- versions TLS et suites de chiffrement effectivement acceptées par un endpoint réseau ;
+- algorithme et taille de clé du certificat X.509 présenté par cet endpoint ;
+- bibliothèques crypto déclarées dans les dépendances d'un dépôt (allowlist explicite dans
+  `cbom_cli.CRYPTO_LIBRARY_NAMES`, pas une détection sémantique du code — une dépendance qui
+  utilise la crypto sans porter un nom de la liste n'est pas vue, et la liste doit être enrichie
+  manuellement au cas par cas).
+
+**Non scannable** (jamais vérifié, toujours déclaratif) :
+- le **chiffrement au repos** réellement appliqué par une base de données ou un provider cloud
+  (chiffrement de disque, de volume, côté serveur). CUz ne l'interroge jamais et ne doit jamais le
+  présenter comme couvert dans le CBOM ou ailleurs — un `retention_years` élevé sans chiffrement au
+  repos vérifié reste un risque non mesuré par ce connecteur, seulement priorisé (inégalité de
+  Mosca) sur l'axe rétention/migration.
+
+### `retention_years` : posé manuellement, pas lu depuis une API MinIO native
+
+MinIO n'expose aucune notion native de « durée de rétention métier » utilisable ici (l'Object Lock
+MinIO régit l'immutabilité des objets, pas une politique de rétention documentaire). `MinIOMapper`
+lit donc `attributes["retention_years"]` depuis un **tag de bucket** (`retention_years`), qui doit
+être posé explicitement :
+
+```
+mc tag set local/acmecorp-archive "retention_years=10"
+```
+
+Tant que ce tag n'est pas posé sur `acmecorp-archive`, `attributes["retention_years"]` est absent et
+`prioritize_storage_nodes()` ignore le bucket (aucune valeur par défaut inventée, même principe que
+le reste du projet — cf. convention DICT ci-dessus).
+
+### Endpoints scannés : catalogue de configuration, jamais une découverte réseau
+
+`CryptoScanConnector` ne fait pas de network discovery et ne lit jamais Neo4j directement (RÈGLE 1,
+docs/connector-interface.md) : il reçoit un catalogue d'endpoints déjà connus
+(`tests/fixtures/acmecorp_crypto_endpoints.json` en local), chacun avec le `protected_node_id` du
+nœud existant qu'il sécurise. Ce catalogue est un fait de configuration (quel domaine sert quel
+actif), pas une lecture du graphe — contrairement au brouillon initial du guide Phase 2, qui faisait
+lire les endpoints connus directement depuis Neo4j dans le connecteur, ce qui violait la RÈGLE 1.
+Un endpoint réel non encore déclaré dans ce catalogue n'est simplement jamais scanné.
+
+### CBOM : export à la demande, pas un flux continu
+
+`python -m packages.connectors.crypto_scan.cbom_cli --tenant acmecorp` lit le graphe à l'instant T et
+écrit `docs/cbom-export.json`. Il n'y a pas de republication automatique à chaque scan `crypto_scan` :
+un changement de suite de chiffrement n'apparaît dans le CBOM qu'au prochain export manuel.
+
+### Priorisation Mosca : aucun endpoint/affichage en continu, un script à la demande
+
+`python -m packages.connectors.crypto_scan.mosca_cli --tenant acmecorp` lit les nœuds STORAGE réels
+(`retention_years` doit être posé, cf. ci-dessus) et affiche le classement. Comme pour le CBOM,
+rien ne republie ou n'affiche ce classement automatiquement ailleurs (API, dashboard) : c'est un
+calcul à la demande, pas un flux.

@@ -82,6 +82,13 @@ def build_connectors(tenant_id: str = TENANT) -> dict[str, Any]:
             api_key=os.getenv("VULN_SCANNER_API_KEY", ""),
             fixtures_path=None if vuln_url else vuln_fixtures,
         )
+    crypto_fixtures = os.getenv(
+        "CRYPTO_SCAN_FIXTURES", "tests/fixtures/acmecorp_crypto_endpoints.json"
+    )
+    if os.path.exists(crypto_fixtures):
+        from packages.connectors.crypto_scan.connector import CryptoScanConnector
+
+        connectors["crypto_scan"] = CryptoScanConnector(tenant_id, fixtures_path=crypto_fixtures)
     kubeconfig = os.getenv("KUBECONFIG_PATH")
     if kubeconfig:
         try:

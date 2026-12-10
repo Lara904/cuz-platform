@@ -31,6 +31,7 @@ class NodeType(StrEnum):
     VULNERABILITY = "VULNERABILITY"
     THIRD_PARTY = "THIRD_PARTY"
     CERTIFICATE = "CERTIFICATE"  # P2.10 bis : aws_acm_certificate (CERT-EXPIRED-001)
+    CRYPTO_ASSET = "CRYPTO_ASSET"  # P2.16 : ajout pur, inventaire cryptographique (CBOM)
     # Contract legacy
     CONTRACT = "CONTRACT"
     # P1.16 : réconciliation métier↔IT
