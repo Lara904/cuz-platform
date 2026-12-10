@@ -37,3 +37,4 @@ CLAUDE.md
 .claude/
 Doc_dev/
 scripts/seed_extra.py
+docs/cbom-export.json
