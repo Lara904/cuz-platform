@@ -17,7 +17,6 @@ from fastapi.testclient import TestClient
 from packages.compliance.dora_roi import (
     B_05_01_FIELDNAMES,
     B_06_01_FIELDNAMES,
-    INTERNAL_ID_CODE_TYPE,
     LEI_CODE_TYPE,
     NOT_APPLICABLE,
     NOT_COLLECTED,
@@ -121,8 +120,8 @@ def test_export_roi_returns_a_zip_with_all_fifteen_official_templates(monkeypatc
     b_05_01_lines = files["b_05_01.csv"].splitlines()
     assert b_05_01_lines[0] == ",".join(B_05_01_FIELDNAMES)
     assert "Acme-Payment-SaaS" in b_05_01_lines[1]
-    assert "FR" in b_05_01_lines[1]
-    assert INTERNAL_ID_CODE_TYPE in b_05_01_lines[1]
+    assert "eba_GA:FR" in b_05_01_lines[1]
+    assert NOT_COLLECTED in b_05_01_lines[1]  # pas de code officiel pour un id interne (c0020)
 
     b_06_01_lines = files["b_06_01.csv"].splitlines()
     assert b_06_01_lines[0] == ",".join(B_06_01_FIELDNAMES)
@@ -152,10 +151,10 @@ def test_export_roi_uses_real_lei_when_provider_lei_is_known(monkeypatch):
     b_02_02_lines = files["b_02_02.csv"].splitlines()
     header = b_02_02_lines[0].split(",")
     row = b_02_02_lines[1].split(",")
-    assert row[header.index("provider_id_code")] == "TESTACMEHRSAAS000089"
-    assert row[header.index("provider_id_code_type")] == LEI_CODE_TYPE
+    assert row[header.index("c0030")] == "TESTACMEHRSAAS000089"  # provider id code
+    assert row[header.index("c0040")] == LEI_CODE_TYPE  # provider id code type
     # pas de fonction couverte connue pour ce contrat -> non applicable, jamais fabriqué
-    assert row[header.index("function_id")] == NOT_APPLICABLE
+    assert row[header.index("c0050")] == NOT_APPLICABLE  # function identifier
 
 
 def test_export_roi_marks_unpopulated_official_fields_explicitly(monkeypatch):
@@ -167,7 +166,8 @@ def test_export_roi_marks_unpopulated_official_fields_explicitly(monkeypatch):
     files = _unzip(r.content)
     row = files["b_05_01.csv"].splitlines()[1]
     assert NOT_COLLECTED in row
-    assert row.split(",")[-1] == NOT_COLLECTED  # c0080 (country) jamais alimenté aujourd'hui
+    header = files["b_05_01.csv"].splitlines()[0].split(",")
+    assert row.split(",")[header.index("c0080")] == NOT_COLLECTED  # country, jamais alimenté
 
 
 def test_export_roi_never_labels_internal_id_as_lei_or_euid(monkeypatch):
@@ -177,8 +177,8 @@ def test_export_roi_never_labels_internal_id_as_lei_or_euid(monkeypatch):
     )
     files = _unzip(r.content)
     header, row = files["b_05_01.csv"].splitlines()
-    type_col_index = header.split(",").index("c0010_type")
-    assert row.split(",")[type_col_index] == INTERNAL_ID_CODE_TYPE
+    type_col_index = header.split(",").index("c0020")  # type of code to identify the TPP
+    assert row.split(",")[type_col_index] not in ("eba_qCO:qx2000", "eba_qCO:qx2001")
 
 
 def test_export_roi_empty_tenant_still_returns_well_formed_zip_structurally_not_applicable_tables_empty(

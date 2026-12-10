@@ -176,6 +176,14 @@ third_party_lei_loader.py`).
 
 ### 3.3 Champs mappables aujourd'hui, avec leurs limites
 
+**Mise à jour DEC-020 (10/12/2026)** : les deux tableaux ci-dessous (B_05.01, B_06.01) utilisent
+désormais les codes `cNNNN` réels pour **les 15 templates**, confirmés contre le gabarit officiel
+annoté de l'EBA (*"20241217 Annotated Table Layout DORADORA 4.0.xlsx"*, fourni par Lara) et contre
+le fichier officiel des valeurs de liste déroulante (*"List of possible values for all data fields
+with drop downs"*). Le détail exhaustif, champ par champ, pour les 15 templates est désormais dans
+les docstrings de chaque `build_b_xx_xx_rows()` de `packages/compliance/dora_roi.py` — ce qui suit
+reste une vue d'ensemble, pas la liste complète.
+
 Seuls deux templates ont un champ-clé qui correspond à une donnée réellement présente dans le
 graphe aujourd'hui :
 
@@ -269,9 +277,10 @@ templates confirmés §1**, systématiquement — jamais un template omis silenc
 - Plusieurs champs officiels par template restent `#NOT_COLLECTED` faute de source CUz (ex. type
   d'arrangement B_02.01, stockage des données B_02.02, substituabilité/date d'audit B_07.01, valeur
   de dropdown "hiérarchie dans le groupe" B_01.02) — jamais déduits ou fabriqués.
-- Les codes `cNNNN` exacts des templates autres que B_05.01/B_06.01 restent à confirmer contre les
-  gabarits Excel annotés officiels (§5, point 1) — les colonnes utilisent un nom descriptif en
-  attendant.
+- ~~Les codes `cNNNN` exacts des templates autres que B_05.01/B_06.01 restent à confirmer contre les
+  gabarits Excel annotés officiels~~ **Résolu en DEC-020** : les 15 templates utilisent désormais
+  leurs codes `cNNNN` réels et libellés officiels exacts, confirmés contre le gabarit annoté EBA
+  fourni par Lara (§5, point 1 mis à jour).
 
 Ce choix est documenté ici et dans DEC-018 (DECISIONS.md), qui supersède DEC-017. L'ancien
 endpoint `/export/esa` (P2.13) est conservé tel quel pour compatibilité (frontend, tests
@@ -307,8 +316,22 @@ moi-même. Pour chacune, voici comment Lara peut la lever :
    les codes officiels `eba_CT:xNNN` du champ "type d'entité financière", désormais utilisés dans
    B_01.01/B_01.02 (`ENTITY_TYPE_TO_EBA_CODE` dans `dora_roi.py`) ; (b) la colonne `c0020` de
    B_06.01 ("Type of licenced activity"), omise jusqu'ici, maintenant présente (NOT_COLLECTED,
-   faute de donnée CUz au niveau fonction). Le besoin initial — l'Annexe I elle-même ou le
-   "Reporting technical package" annoté, pour les 13 autres templates — reste entier.
+   faute de donnée CUz au niveau fonction).
+   **Mise à jour DEC-020 (10/12/2026)** : Lara a fourni exactement le document qui manquait — le
+   "Reporting technical package" annoté officiel (*"20241217 Annotated Table Layout DORADORA
+   4.0.xlsx"*, un fichier par famille de reporting EBA, celui-ci spécifique à DORA), plus le
+   fichier officiel des valeurs de liste déroulante (*"List of possible values for all data fields
+   with drop downs"*). Les deux ont permis de confirmer, pour **les 15 templates**, les codes
+   `cNNNN` réels et leur ordre officiel (remplaçant les noms de colonnes descriptifs devinés), et
+   d'appliquer des transformations déterministes vérifiées (code pays `eba_GA:`+ISO2, devise
+   `eba_CU:`+ISO4217, type de service TIC SaaS→`eba_TA:S19`, type d'arrangement
+   standalone→`eba_CO:x1`, nature d'entité "pas une succursale"→`eba_ZZ:x839`, colonne "Link" de
+   B_03.01→`"true"`) là où un mappage honnête existe, et `#NOT_COLLECTED` partout où la
+   correspondance serait un jugement de fond plutôt qu'un renommage (sensibilité des données,
+   niveau de dépendance, évaluation de criticité officielle B_06.01 `c0050`, type de service
+   `cloud_computing_services` ambigu). Détail complet par champ : docstrings de
+   `packages/compliance/dora_roi.py`. Le besoin d'un document source supplémentaire pour ce point
+   précis est donc levé ; les points 2 à 5 ci-dessous restent entiers.
 2. **Récupérer et installer le paquet de taxonomie XBRL v2.0**
    (`taxo_package_4.0_errata5.zip`, lien sur la page EBA « Preparations for reporting of DORA
    registers of information ») et un processeur capable de la charger (ex. **Arelle**, outil open
@@ -365,7 +388,7 @@ moi-même. Pour chacune, voici comment Lara peut la lever :
 
 | Critère | Statut |
 |---|---|
-| Export comparé champ par champ aux templates officiels et au DPM | ✅ Les 15 templates niveau entité sont identifiés et comparés (§1) ; le détail complet des champs officiels (codes `cNNNN` exacts) n'est confirmé que pour B_05.01/B_06.01 — pour les 13 autres, le mappage sémantique est fait mais les codes de colonnes restent à vérifier contre les gabarits Excel annotés (§5, point 1). DEC-019 : les codes de la liste déroulante "type d'entité" (`eba_CT:xNNN`) et la colonne `c0020` de B_06.01 ont été confirmés via l'Annexe 2 de l'ITS et corrigés |
+| Export comparé champ par champ aux templates officiels et au DPM | ✅ Les 15 templates niveau entité sont identifiés et comparés (§1) ; **DEC-020** : les codes `cNNNN` exacts et libellés officiels sont désormais confirmés pour les **15 templates** (gabarit annoté EBA + fichier des valeurs de liste déroulante fournis par Lara), remplaçant les noms descriptifs devinés utilisés jusqu'ici pour 13 d'entre eux |
 | Export restructuré pour le format officiel (ou scope réduit motivé) | ✅ Restructuré en 15 tables distinctes (une par template), avec distinction explicite `#NOT_APPLICABLE` (structure réelle d'AcmeCorp) vs `#NOT_COLLECTED` (donnée réglementaire non alimentée) — DEC-018 supersède le scope réduit de DEC-017 |
 | Export passé avec succès dans les règles de validation publiques ESA | ❌ Non fait — nécessite le moteur de validation DPM réel et/ou un processeur XBRL (§5.2/5.4), absents de ce sandbox. Seule une validation **structurelle** interne (codes de colonnes, non-fabrication de clés, cohérence des types, 15/15 templates présents) est faite ici (`test_dora_roi.py`, `test_dora_roi_export.py`) |
 | Retour client/consultant DORA obtenu — ou noté comme non obtenu et pourquoi | ❌ Non obtenu — action humaine requise, voir §5 point 5 (inchangé, Lara a explicitement demandé de laisser ce point de côté pour l'instant) |

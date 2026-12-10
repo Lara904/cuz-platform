@@ -1,10 +1,11 @@
 # packages/compliance/tests/test_dora_roi.py
-"""Tests du module packages/compliance/dora_roi.py (P2.17, scope complet DEC-018).
+"""Tests du module packages/compliance/dora_roi.py (P2.17, scope complet DEC-018, codes de
+colonnes réels DEC-020).
 
-Portée : valider la structure de l'extrait (codes/noms de colonnes documentés, marquage
-explicite NOT_COLLECTED vs NOT_APPLICABLE, non-fabrication d'identifiants réglementaires), pas
-une conformité DPM/XBRL réelle (hors de portée de ce sandbox, cf.
-docs/dora-roi-format-gap-analysis.md §5)."""
+Portée : valider la structure de l'extrait (codes/noms de colonnes officiels confirmés contre le
+gabarit annoté EBA, marquage explicite NOT_COLLECTED vs NOT_APPLICABLE, non-fabrication
+d'identifiants et de valeurs d'énumération réglementaires), pas une conformité DPM/XBRL réelle
+(hors de portée de ce sandbox, cf. docs/dora-roi-format-gap-analysis.md §5)."""
 
 import zipfile
 from io import BytesIO
@@ -13,7 +14,7 @@ from packages.compliance.dora_roi import (
     B_01_01_FIELDNAMES,
     B_05_01_FIELDNAMES,
     B_06_01_FIELDNAMES,
-    INTERNAL_ID_CODE_TYPE,
+    EXIT_PLAN_NO,
     LEI_CODE_TYPE,
     NOT_APPLICABLE,
     NOT_COLLECTED,
@@ -35,10 +36,12 @@ from packages.compliance.dora_roi import (
     build_b_07_01_rows,
     build_b_99_01_rows,
     build_roi_zip,
+    country_to_eba_code,
+    currency_to_eba_code,
     entity_type_to_eba_code,
+    ict_service_type_to_eba_code,
     is_valid_lei,
     load_reporting_entity_config,
-    map_criticality_to_roi_hint,
     render_table_csv,
 )
 
@@ -69,7 +72,7 @@ CONTRACT_NO_LEI = {
 
 CONTRACT_WITH_LEI = {
     "contract_reference_number": "CTR-ACME-0002",
-    "attributes": {},
+    "attributes": {"type_of_ict_services": "software_as_a_service"},
     "provider_id": "n-hr",
     "provider_lei": "TESTACMEHRSAAS000089",
     "provider_exit_plan_status": None,
@@ -93,20 +96,29 @@ def test_load_reporting_entity_config_from_dict():
     assert cfg.lei == "TESTACMECORP00000157"
 
 
-# ── B_01.01 / B_01.02 / B_01.03 ───────────────────────────────────────────────
+# ── Transformations déterministes confirmées (DEC-020) ───────────────────────
 
 
-def test_b_01_01_is_a_single_row_for_the_reporting_entity():
-    rows = build_b_01_01_rows(ENTITY)
-    assert rows == [
-        {
-            "lei": ENTITY.lei,
-            "entity_name": ENTITY.name,
-            "country": ENTITY.country,
-            "entity_type": "eba_CT:x12",  # code officiel, pas le vocabulaire interne CUz
-            "competent_authority": ENTITY.competent_authority,
-        }
-    ]
+def test_country_to_eba_code_is_the_confirmed_prefix_pattern():
+    """eba_GA:FR / eba_GA:IE vérifiés littéralement dans "List of possible values for all data
+    fields with drop downs" --- pas une table de correspondance devinée, un simple préfixe."""
+    assert country_to_eba_code("FR") == "eba_GA:FR"
+    assert country_to_eba_code("ie") == "eba_GA:IE"
+    assert country_to_eba_code(None) == NOT_COLLECTED
+    assert country_to_eba_code("") == NOT_COLLECTED
+
+
+def test_currency_to_eba_code_is_the_confirmed_prefix_pattern():
+    assert currency_to_eba_code("EUR") == "eba_CU:EUR"
+    assert currency_to_eba_code(None) == NOT_COLLECTED
+
+
+def test_ict_service_type_maps_only_unambiguous_values():
+    """ "software_as_a_service" correspond sans ambiguïté à SaaS (eba_TA:S19). En revanche
+    "cloud_computing_services" est ambigu (IaaS/PaaS/SaaS) --- jamais deviné."""
+    assert ict_service_type_to_eba_code("software_as_a_service") == "eba_TA:S19"
+    assert ict_service_type_to_eba_code("cloud_computing_services") == NOT_COLLECTED
+    assert ict_service_type_to_eba_code(None) == NOT_COLLECTED
 
 
 def test_entity_type_to_eba_code_uses_confirmed_annex_2_codes():
@@ -117,12 +129,30 @@ def test_entity_type_to_eba_code_uses_confirmed_annex_2_codes():
     assert entity_type_to_eba_code("some_unmapped_future_entity_type") == NOT_COLLECTED
 
 
+# ── B_01.01 / B_01.02 / B_01.03 ───────────────────────────────────────────────
+
+
+def test_b_01_01_is_a_single_row_for_the_reporting_entity():
+    rows = build_b_01_01_rows(ENTITY)
+    assert rows == [
+        {
+            "c0010": ENTITY.lei,
+            "c0020": ENTITY.name,
+            "c0030": "eba_GA:FR",
+            "c0040": "eba_CT:x12",
+            "c0050": ENTITY.competent_authority,
+            "c0060": NOT_COLLECTED,
+        }
+    ]
+
+
 def test_b_01_02_reports_the_entity_itself_when_not_part_of_a_group():
     rows = build_b_01_02_rows(ENTITY)
     assert len(rows) == 1
-    assert rows[0]["lei"] == ENTITY.lei
-    assert rows[0]["type_of_financial_entity"] == "eba_CT:x12"  # code officiel, pas le raw string
-    assert rows[0]["lei_of_direct_parent"] == NOT_APPLICABLE  # pas de groupe, pas de parent
+    assert rows[0]["c0010"] == ENTITY.lei
+    assert rows[0]["c0040"] == "eba_CT:x12"  # code officiel, pas le raw string
+    assert rows[0]["c0060"] == NOT_APPLICABLE  # pas de groupe, pas de parent
+    assert rows[0]["c0090"] == NOT_APPLICABLE  # jamais supprimée du registre
 
 
 def test_b_01_03_is_legitimately_empty_acmecorp_has_no_branches():
@@ -144,52 +174,62 @@ def test_b_99_01_is_legitimately_empty_no_custom_codes_used():
 # ── B_02.01 / B_02.02 (contrats) ──────────────────────────────────────────────
 
 
-def test_b_02_01_maps_currency_and_cost_marks_unmapped_fields_not_collected():
+def test_b_02_01_maps_currency_and_cost_type_of_arrangement_is_standalone():
     rows = build_b_02_01_rows([CONTRACT_NO_LEI])
-    assert rows[0]["contract_reference_number"] == "CTR-ACME-0001"
-    assert rows[0]["currency"] == "EUR"
-    assert rows[0]["annual_cost"] == "120000"
-    assert rows[0]["type_of_arrangement"] == NOT_COLLECTED  # pas dans le CSV contrats
+    assert rows[0]["c0010"] == "CTR-ACME-0001"
+    assert rows[0]["c0040"] == "eba_CU:EUR"
+    assert rows[0]["c0050"] == "120000"
+    # Standalone par construction : CUz ne modélise aucun lien entre contrats (voir docstring).
+    assert rows[0]["c0020"] == "eba_CO:x1"
+    assert rows[0]["c0030"] == NOT_APPLICABLE
 
 
 def test_b_02_02_uses_lei_when_provider_lei_known_else_internal_id():
     rows = build_b_02_02_rows([CONTRACT_NO_LEI, CONTRACT_WITH_LEI], ENTITY)
-    assert rows[0]["provider_id_code"] == "n-pay"
-    assert rows[0]["provider_id_code_type"] == INTERNAL_ID_CODE_TYPE
-    assert rows[1]["provider_id_code"] == "TESTACMEHRSAAS000089"
-    assert rows[1]["provider_id_code_type"] == LEI_CODE_TYPE
-    assert rows[0]["lei_of_financial_entity"] == ENTITY.lei
+    assert rows[0]["c0030"] == "n-pay"
+    assert rows[0]["c0040"] == NOT_COLLECTED  # pas de code officiel pour un id interne
+    assert rows[1]["c0030"] == "TESTACMEHRSAAS000089"
+    assert rows[1]["c0040"] == LEI_CODE_TYPE
+    assert rows[0]["c0020"] == ENTITY.lei
 
 
 def test_b_02_02_missing_function_is_not_applicable_not_fabricated():
     rows = build_b_02_02_rows([CONTRACT_WITH_LEI], ENTITY)
-    assert rows[0]["function_id"] == NOT_APPLICABLE
+    assert rows[0]["c0050"] == NOT_APPLICABLE
 
 
 def test_b_02_02_unmapped_official_field_is_not_collected():
     rows = build_b_02_02_rows([CONTRACT_WITH_LEI], ENTITY)
-    assert rows[0]["storage_of_data"] == NOT_COLLECTED
-    assert rows[0]["start_date"] == NOT_COLLECTED  # absent de CONTRACT_WITH_LEI["attributes"]
+    assert rows[0]["c0140"] == NOT_COLLECTED  # storage_of_data
+    assert rows[0]["c0070"] == NOT_COLLECTED  # start_date, absent de CONTRACT_WITH_LEI
+
+
+def test_b_02_02_data_sensitivity_and_reliance_are_never_guessed_from_internal_scale():
+    rows = build_b_02_02_rows([CONTRACT_NO_LEI], ENTITY)
+    assert rows[0]["c0170"] == NOT_COLLECTED
+    assert rows[0]["c0180"] == NOT_COLLECTED
 
 
 # ── B_03.01 / B_03.02 / B_04.01 ───────────────────────────────────────────────
 
 
-def test_b_03_01_signing_entity_is_the_reporting_entity_itself_no_group():
+def test_b_03_01_signing_entity_is_the_reporting_entity_itself_link_is_true():
     rows = build_b_03_01_rows([CONTRACT_NO_LEI], ENTITY)
-    assert rows[0]["lei_of_signing_entity"] == ENTITY.lei
+    assert rows[0]["c0020"] == ENTITY.lei
+    assert rows[0]["c0030"] == "true"
 
 
 def test_b_03_02_uses_provider_lei_when_known():
     rows = build_b_03_02_rows([CONTRACT_WITH_LEI])
-    assert rows[0]["provider_id_code"] == "TESTACMEHRSAAS000089"
-    assert rows[0]["provider_id_code_type"] == LEI_CODE_TYPE
+    assert rows[0]["c0020"] == "TESTACMEHRSAAS000089"
+    assert rows[0]["c0030"] == LEI_CODE_TYPE
 
 
-def test_b_04_01_branch_identifier_is_not_applicable_entity_is_not_a_branch():
+def test_b_04_01_nature_of_entity_is_not_a_branch_branch_id_not_applicable():
     rows = build_b_04_01_rows([CONTRACT_NO_LEI], ENTITY)
-    assert rows[0]["branch_identifier"] == NOT_APPLICABLE
-    assert rows[0]["lei_of_financial_entity"] == ENTITY.lei
+    assert rows[0]["c0030"] == "eba_ZZ:x839"
+    assert rows[0]["c0040"] == NOT_APPLICABLE
+    assert rows[0]["c0020"] == ENTITY.lei
 
 
 # ── B_05.01 ──────────────────────────────────────────────────────────────────
@@ -197,14 +237,11 @@ def test_b_04_01_branch_identifier_is_not_applicable_entity_is_not_a_branch():
 
 def test_b_05_01_falls_back_to_internal_id_when_no_lei_known():
     rows = build_b_05_01_rows([{"node_id": "tp-1", "name": "Acme-Payment-SaaS", "attributes": {}}])
-    assert rows == [
-        {
-            "c0010": "tp-1",
-            "c0010_type": INTERNAL_ID_CODE_TYPE,
-            "c0050": "Acme-Payment-SaaS",
-            "c0080": NOT_COLLECTED,
-        }
-    ]
+    assert rows[0]["c0010"] == "tp-1"
+    assert rows[0]["c0020"] == NOT_COLLECTED  # pas de code officiel pour un id interne
+    assert rows[0]["c0050"] == "Acme-Payment-SaaS"
+    assert rows[0]["c0060"] == "Acme-Payment-SaaS"  # nom déjà en alphabet latin, pas inventé
+    assert rows[0]["c0080"] == NOT_COLLECTED
 
 
 def test_b_05_01_uses_real_lei_when_known_not_internal_id():
@@ -212,19 +249,19 @@ def test_b_05_01_uses_real_lei_when_known_not_internal_id():
         [{"node_id": "tp-2", "name": "Acme-HR-SaaS", "attributes": {"lei": "TESTACMEHRSAAS000089"}}]
     )
     assert rows[0]["c0010"] == "TESTACMEHRSAAS000089"
-    assert rows[0]["c0010_type"] == LEI_CODE_TYPE
+    assert rows[0]["c0020"] == LEI_CODE_TYPE
 
 
-def test_b_05_01_identifier_type_is_never_lei_or_euid_without_a_real_lei():
+def test_b_05_01_identifier_type_is_never_a_fabricated_official_code():
     """RÈGLE du module : un id interne ne doit jamais être présenté comme un identifiant
-    réglementaire réel."""
+    réglementaire réel (ni LEI, ni "code national")."""
     rows = build_b_05_01_rows([{"node_id": "tp-1", "name": "X", "attributes": {}}])
-    assert rows[0]["c0010_type"] not in ("LEI", "EUID")
+    assert rows[0]["c0020"] not in ("eba_qCO:qx2000", "eba_qCO:qx2001")
 
 
 def test_b_05_01_uses_country_attribute_when_present():
     rows = build_b_05_01_rows([{"node_id": "tp-2", "name": "Y", "attributes": {"country": "FR"}}])
-    assert rows[0]["c0080"] == "FR"
+    assert rows[0]["c0080"] == "eba_GA:FR"
 
 
 def test_b_05_01_missing_name_marked_not_collected_not_blank():
@@ -237,63 +274,60 @@ def test_b_05_01_missing_name_marked_not_collected_not_blank():
 
 def test_b_05_02_every_known_provider_is_rank_1_no_subcontractor_data():
     rows = build_b_05_02_rows([CONTRACT_NO_LEI, CONTRACT_WITH_LEI])
-    assert all(r["chain_rank"] == "1" for r in rows)
+    assert all(r["c0050"] == "1" for r in rows)
+    assert all(r["c0060"] == NOT_COLLECTED for r in rows)  # recipient non modélisé
 
 
 # ── B_06.01 ──────────────────────────────────────────────────────────────────
 
 
-def test_b_06_01_maps_function_name_criticality_hint_and_real_entity_lei():
+def test_b_06_01_never_asserts_the_official_criticality_enum_from_internal_hint():
+    """L'évaluation officielle DORA de criticité (c0050, Yes/No/Assessment not performed) est
+    définie par des critères RTS, jamais déduite du champ interne ServiceNow --- l'indication non
+    autoritaire va dans c0060 (texte libre), pas dans l'énumération officielle c0050."""
     rows = build_b_06_01_rows(
         [{"node_id": "bf-1", "name": "Paiement client", "criticality_raw": "critical"}], ENTITY
     )
     assert rows == [
         {
             "c0010": "bf-1",
-            "c0020": NOT_COLLECTED,  # type d'activité licenciée -- pas modélisé par fonction
+            "c0020": NOT_COLLECTED,
             "c0030": "Paiement client",
             "c0040": ENTITY.lei,
-            "c0050": "LIKELY_CRITICAL_OR_IMPORTANT (non vérifié)",
+            "c0050": NOT_COLLECTED,
+            "c0060": "Indication interne CUz (non vérifiée, non autoritaire) : criticality_raw=critical",
+            "c0070": NOT_COLLECTED,
+            "c0080": NOT_COLLECTED,
+            "c0090": NOT_COLLECTED,
+            "c0100": NOT_COLLECTED,
         }
     ]
 
 
-def test_b_06_01_criticality_hint_is_never_an_official_enum_value():
-    """L'évaluation officielle DORA de criticité est binaire (Art. 3(29)) et définie par des
-    critères RTS, pas par le vocabulaire interne CUz --- la valeur exportée doit donc rester
-    explicitement non autoritaire."""
-    for raw in ("critical", "high", "medium", "low"):
-        hint = map_criticality_to_roi_hint(raw)
-        assert "non vérifié" in hint
-
-
-def test_b_06_01_missing_criticality_is_not_collected():
+def test_b_06_01_missing_criticality_hint_is_not_collected():
     rows = build_b_06_01_rows([{"node_id": "bf-2", "name": "Z", "criticality_raw": None}], ENTITY)
+    assert rows[0]["c0060"] == NOT_COLLECTED
     assert rows[0]["c0050"] == NOT_COLLECTED
-
-
-def test_map_criticality_unknown_value_is_not_collected():
-    assert map_criticality_to_roi_hint("unknown-vocab") == NOT_COLLECTED
-    assert map_criticality_to_roi_hint(None) == NOT_COLLECTED
 
 
 # ── B_07.01 ──────────────────────────────────────────────────────────────────
 
 
-def test_b_07_01_maps_exit_plan_status_none_to_false():
+def test_b_07_01_maps_exit_plan_status_none_to_official_no_code():
     rows = build_b_07_01_rows([CONTRACT_NO_LEI])
-    assert rows[0]["exit_plan_exists"] == "false"
+    assert rows[0]["c0080"] == EXIT_PLAN_NO
 
 
 def test_b_07_01_unknown_exit_plan_status_is_not_collected_never_guessed():
     rows = build_b_07_01_rows([CONTRACT_WITH_LEI])
-    assert rows[0]["exit_plan_exists"] == NOT_COLLECTED
+    assert rows[0]["c0080"] == NOT_COLLECTED
 
 
 def test_b_07_01_never_fabricates_substitutability_or_audit_date():
     rows = build_b_07_01_rows([CONTRACT_NO_LEI])
-    assert rows[0]["substitutability"] == NOT_COLLECTED
-    assert rows[0]["last_audit_date"] == NOT_COLLECTED
+    assert rows[0]["c0050"] == NOT_COLLECTED  # substitutability
+    assert rows[0]["c0070"] == NOT_COLLECTED  # last_audit_date
+    assert rows[0]["c0120"] == NOT_APPLICABLE  # alternative TPP identification
 
 
 # ── Rendu CSV / zip ────────────────────────────────────────────────────────────
@@ -371,7 +405,7 @@ def test_build_roi_zip_readme_explains_not_applicable_vs_not_collected():
     assert "PAS" in readme and "soumissible" in readme
 
 
-def test_build_roi_zip_b_06_01_still_uses_official_dpm_codes():
+def test_build_roi_zip_b_06_01_uses_official_dpm_column_codes():
     rows = build_b_06_01_rows(
         [{"node_id": "bf-1", "name": "Y", "criticality_raw": "critical"}], ENTITY
     )

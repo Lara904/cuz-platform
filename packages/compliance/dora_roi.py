@@ -18,25 +18,18 @@ complet il se doit d'être complet") :
     n'a rien à contenir) est utilisé partout où c'est le cas, jamais confondu avec
     ``NOT_COLLECTED`` (une donnée qui existe réglementairement mais qu'aucune source CUz
     n'alimente aujourd'hui).
-  - Les codes de colonnes ``cNNNN`` du Data Point Model ne sont utilisés QUE pour B_05.01 et
-    B_06.01, où ils ont été vérifiés contre le PDF officiel "Data Model for DORA RoI" de l'EBA.
-    Pour tous les autres templates, les colonnes sont nommées de façon descriptive
-    (``snake_case``), PAS avec un code ``cNNNN`` inventé --- le mappage vers le code DPM exact
-    de chaque champ reste à confirmer contre les gabarits Excel annotés officiels (annexe I +
-    DPM v4.0), que ce sandbox ne peut pas télécharger (cf. gap analysis §5, point 2). Prétendre
-    un code officiel non vérifié serait fabriquer un résultat, ce que ce dépôt interdit
-    explicitement (DEC-006/DEC-007).
-  - DEC-019 (10/12/2026) : Lara a fourni l'Annexe 2 officielle de l'ITS ("list of licenced
-    activities ... mapped to financial entity types") --- un document réellement différent de
-    l'Annexe I (qui liste les 15 templates et leurs champs) mais qui confirme deux choses
-    vérifiables : (a) la liste complète des codes officiels ``eba_CT:xNNN`` pour le champ "type
-    d'entité financière" (voir ``ENTITY_TYPE_TO_EBA_CODE`` ci-dessous, désormais utilisés dans
-    B_01.01/B_01.02 à la place du vocabulaire interne CUz) ; (b) l'existence d'une colonne
-    ``c0020`` dans B_06.01 ("Type of licenced activity") qui avait été omise, désormais présente
-    mais NOT_COLLECTED (CUz ne modélise pas l'activité licenciée par fonction). Le mappage des
-    13 autres templates vers leurs codes ``cNNNN`` exacts reste non confirmé --- point (a)
-    ci-dessus de la gap analysis §5 reste ouvert, il faut l'Annexe I elle-même (ou le
-    "Reporting technical package" annoté), pas l'Annexe 2.
+  - DEC-020 (10/12/2026) --- MISE À JOUR MAJEURE : Lara a fourni le fichier officiel exact qui
+    manquait (le "20241217 Annotated Table Layout DORADORA 4.0.xlsx", extrait du
+    "Reporting technical package" EBA) ainsi que le fichier officiel des valeurs de liste
+    déroulante ("List of possible values for all data fields with drop downs"). Toutes les
+    colonnes des 15 templates utilisent désormais leur code ``cNNNN`` réel et leur libellé
+    officiel exact, dans l'ordre réel du template --- plus un nom de colonne descriptif deviné
+    pour les 13 templates qui n'étaient pas encore vérifiés (DEC-017/018/019). Les valeurs
+    d'énumération officielles (``eba_...``) ne sont utilisées que lorsqu'un mappage déterministe
+    et vérifié existe depuis la donnée CUz réelle (ex. code pays = ``eba_GA:`` + ISO-3166 alpha-2
+    déjà stocké, confirmé par le fichier des valeurs possibles) --- jamais une correspondance
+    sémantique devinée (ex. "confidential"/"high" côté CUz vers une échelle Low/Medium/High
+    réglementaire) : ces champs restent ``NOT_COLLECTED``, documentés un par un ci-dessous.
   - Ce n'est TOUJOURS PAS un paquet xBRL-CSV soumissible (pas de META-INF/reportPackage.json,
     pas de FilingIndicators.csv, pas de validation contre la taxonomie XBRL réelle).
   - Aucun LEI dans ce module n'est un LEI réellement enregistré auprès d'un LOU GLEIF (voir
@@ -46,7 +39,8 @@ complet il se doit d'être complet") :
 RÈGLE de ce module (cohérente avec le reste du dépôt) : ne jamais fabriquer un identifiant
 réglementaire (LEI, numéro de contrat, code d'énumération officiel) qui n'existe pas. Un
 identifiant interne CUz (UUID de nœud) peut être exposé comme identifiant de ligne, mais
-toujours accompagné du type réel ("INTERNAL_ID"), jamais présenté comme un LEI/EUID.
+toujours accompagné du type réel ("INTERNAL_ID" si aucun code officiel ne s'applique), jamais
+présenté comme un LEI/EUID/code national.
 """
 
 from __future__ import annotations
@@ -60,27 +54,19 @@ from typing import Any
 NOT_COLLECTED = "#NOT_COLLECTED"
 NOT_APPLICABLE = "#NOT_APPLICABLE"
 
-# Vocabulaire interne CUz (hérité de ServiceNow business_criticality, cf.
-# packages/connectors/servicenow/mapper.py) vers une indication de criticité DORA. Volontairement
-# PAS un code d'énumération officiel ``eba_...`` : c'est une hypothèse de travail à confirmer par
-# un humain, jamais une classification réglementaire (cf. gap analysis §3.3).
-_CRITICALITY_TO_ROI_HINT = {
-    "critical": "LIKELY_CRITICAL_OR_IMPORTANT (non vérifié)",
-    "high": "LIKELY_CRITICAL_OR_IMPORTANT (non vérifié)",
-    "medium": "LIKELY_NOT_CRITICAL (non vérifié)",
-    "low": "LIKELY_NOT_CRITICAL (non vérifié)",
-}
-
-INTERNAL_ID_CODE_TYPE = "INTERNAL_ID"  # jamais "LEI" ni "EUID" : voir docstring du module.
-LEI_CODE_TYPE = "LEI"
+INTERNAL_ID_CODE_TYPE = "INTERNAL_ID"  # jamais un code eba_qCO: officiel -- voir docstring module.
+LEI_CODE_TYPE = "eba_qCO:qx2000"  # confirmé par "List of possible values..." (LISTIDTYPE), DEC-020.
+NATIONAL_CODE_TYPE = "eba_qCO:qx2001"  # existe dans l'énumération officielle, jamais utilisé ici :
+# CUz n'a aucune source de code d'enregistrement national pour un prestataire (SIREN etc.) --
+# présenter un UUID interne comme un "code national" serait fabriquer un fait, pas seulement un
+# identifiant (DEC-020). cf. INTERNAL_ID_CODE_TYPE ci-dessus pour le cas réellement utilisé.
 
 # Codes officiels "type d'entité financière" (eba_CT:xNNN) confirmés par l'Annexe 2 de l'ITS
 # ("list of licenced activities ... mapped to financial entity types", fichier fourni par Lara
-# le 10/12/2026, cf. DEC-019). Cette annexe documente explicitement que ces codes alimentent le
-# champ B_06.01.0020, mais la même liste de valeurs est la liste déroulante "type d'entité"
-# utilisée par B_01.01 et B_01.02 -- PAS une invention : reproduction verbatim de la colonne
-# "Code of entity type" du fichier Annexe 2. Clé = vocabulaire interne CUz (``entity_type`` de
-# ReportingEntityConfig), normalisé en snake_case à partir du libellé "Type of entity" officiel.
+# le 10/12/2026, cf. DEC-019) et recoupés avec "List of possible values for all data fields with
+# drop downs" (DEC-020, même table de valeurs que LIST0101040/B_01.01). Clé = vocabulaire interne
+# CUz (``entity_type`` de ReportingEntityConfig), normalisé en snake_case depuis le libellé
+# officiel "Type of entity".
 ENTITY_TYPE_TO_EBA_CODE = {
     "credit_institution": "eba_CT:x12",
     "crowdfunding_service_provider": "eba_CT:x314",
@@ -107,6 +93,47 @@ ENTITY_TYPE_TO_EBA_CODE = {
     "insurance_or_reinsurance_undertaking": "eba_CT:x309",
 }
 
+# Type d'activité ICT (champ "Type of ICT services", LISTSERVICE) -- confirmé par "List of
+# possible values..." (DEC-020). Mappage volontairement PARTIEL : "software_as_a_service" (notre
+# vocabulaire CSV contrats) correspond sans ambiguïté à "Cloud services: SaaS". En revanche
+# "cloud_computing_services" (l'autre valeur utilisée dans tests/fixtures/acmecorp_contracts.csv)
+# est ambigu -- il pourrait être IaaS (eba_TA:S17), PaaS (eba_TA:S18) ou SaaS (eba_TA:S19) -- choisir
+# l'un des trois serait deviner, donc NOT_COLLECTED (gap analysis, nouvelle section dédiée).
+ICT_SERVICE_TYPE_TO_EBA_CODE = {
+    "software_as_a_service": "eba_TA:S19",
+}
+
+EXIT_PLAN_YES = "eba_BT:x28"
+EXIT_PLAN_NO = "eba_BT:x29"
+
+
+def country_to_eba_code(iso2: str | None) -> str:
+    """``eba_GA:`` + code ISO-3166 alpha-2, confirmé déterministe par "List of possible values
+    for all data fields with drop downs" (ex. ``eba_GA:FR``, ``eba_GA:IE`` -- vérifiés
+    littéralement dans ce fichier, DEC-020). Ce n'est pas une correspondance devinée : CUz stocke
+    déjà ses codes pays en ISO-3166 alpha-2, et le fichier officiel confirme que le code EBA est
+    exactement ce préfixe -- aucune table de correspondance à deviner. NOT_COLLECTED si absent."""
+    if not iso2:
+        return NOT_COLLECTED
+    return f"eba_GA:{iso2.strip().upper()}"
+
+
+def currency_to_eba_code(iso_currency: str | None) -> str:
+    """``eba_CU:`` + code ISO-4217, même logique que ``country_to_eba_code`` (``eba_CU:EUR``
+    vérifié littéralement dans le fichier officiel des valeurs possibles, DEC-020)."""
+    if not iso_currency:
+        return NOT_COLLECTED
+    return f"eba_CU:{iso_currency.strip().upper()}"
+
+
+def ict_service_type_to_eba_code(raw: str | None) -> str:
+    """Traduit le vocabulaire interne CUz (``type_of_ict_services`` du CSV contrats) en code
+    officiel ``eba_TA:SNN``, uniquement pour les valeurs non ambiguës (DEC-020). Ne devine jamais
+    entre plusieurs codes officiels plausibles -- NOT_COLLECTED sinon."""
+    if not raw:
+        return NOT_COLLECTED
+    return ICT_SERVICE_TYPE_TO_EBA_CODE.get(raw, NOT_COLLECTED)
+
 
 def entity_type_to_eba_code(entity_type: str) -> str:
     """Traduit le ``entity_type`` humain de ReportingEntityConfig (ex. "credit_institution") en
@@ -115,18 +142,6 @@ def entity_type_to_eba_code(entity_type: str) -> str:
     Ne renvoie JAMAIS un code approché ou deviné : une valeur absente de
     ``ENTITY_TYPE_TO_EBA_CODE`` renvoie NOT_COLLECTED plutôt qu'un code fabriqué (DEC-006/007)."""
     return ENTITY_TYPE_TO_EBA_CODE.get(entity_type, NOT_COLLECTED)
-
-
-def map_criticality_to_roi_hint(criticality_raw: str | None) -> str:
-    """Traduit ``criticality_raw`` (vocabulaire interne CUz) en indication DORA non autoritaire.
-
-    Ne renvoie jamais une des valeurs d'énumération officielle du Data Point Model --- seulement
-    une hypothèse de travail explicitement marquée ``(non vérifié)``, ou NOT_COLLECTED si la
-    donnée source est absente. Voir gap analysis §3.3 pour l'écart sémantique (4 niveaux CUz vs
-    classification binaire réglementaire DORA Art. 3(29))."""
-    if not criticality_raw:
-        return NOT_COLLECTED
-    return _CRITICALITY_TO_ROI_HINT.get(criticality_raw, NOT_COLLECTED)
 
 
 @dataclass(frozen=True)
@@ -158,21 +173,31 @@ def load_reporting_entity_config(data: dict[str, Any]) -> ReportingEntityConfig:
 
 
 # ── B_01.01 — Entité maintenant le registre ─────────────────────────────────────────────────
+# Colonnes/libellés confirmés par "20241217 Annotated Table Layout DORADORA 4.0.xlsx" (DEC-020).
 
-B_01_01_FIELDNAMES = ["lei", "entity_name", "country", "entity_type", "competent_authority"]
+B_01_01_FIELDNAMES = ["c0010", "c0020", "c0030", "c0040", "c0050", "c0060"]
+B_01_01_HEADER_LABELS = {
+    "c0010": "LEI of the entity maintaining the register of information",
+    "c0020": "Name of the entity",
+    "c0030": "Country of the entity",
+    "c0040": "Type of entity",
+    "c0050": "Competent Authority",
+    "c0060": "Date of the reporting",
+}
 
 
 def build_b_01_01_rows(entity: ReportingEntityConfig) -> list[dict[str, str]]:
-    """Une seule ligne : l'entité qui maintient le registre (AcmeCorp elle-même).
-    ``reference_date`` (date de la version du registre) est volontairement absent : c'est une
-    décision de l'équipe conformité au moment de la soumission, pas une donnée technique CUz."""
+    """Une seule ligne : l'entité qui maintient le registre (AcmeCorp elle-même). ``c0060``
+    (date de la version du registre) reste NOT_COLLECTED : c'est une décision de l'équipe
+    conformité au moment de la soumission, pas une donnée technique CUz."""
     return [
         {
-            "lei": entity.lei,
-            "entity_name": entity.name,
-            "country": entity.country,
-            "entity_type": entity_type_to_eba_code(entity.entity_type),
-            "competent_authority": entity.competent_authority,
+            "c0010": entity.lei,
+            "c0020": entity.name,
+            "c0030": country_to_eba_code(entity.country),
+            "c0040": entity_type_to_eba_code(entity.entity_type),
+            "c0050": entity.competent_authority,
+            "c0060": NOT_COLLECTED,
         }
     ]
 
@@ -180,30 +205,55 @@ def build_b_01_01_rows(entity: ReportingEntityConfig) -> list[dict[str, str]]:
 # ── B_01.02 — Entités dans le périmètre de consolidation ────────────────────────────────────
 
 B_01_02_FIELDNAMES = [
-    "lei",
-    "entity_name",
-    "country",
-    "type_of_financial_entity",
-    "hierarchy_within_group",
-    "lei_of_direct_parent",
+    "c0010",
+    "c0020",
+    "c0030",
+    "c0040",
+    "c0050",
+    "c0060",
+    "c0070",
+    "c0080",
+    "c0090",
+    "c0100",
+    "c0110",
 ]
+B_01_02_HEADER_LABELS = {
+    "c0010": "LEI of the entity",
+    "c0020": "Name of the entity",
+    "c0030": "Country of the entity",
+    "c0040": "Type of entity",
+    "c0050": "Hierarchy of the entity within the group (where applicable)",
+    "c0060": "LEI of the direct parent undertaking of the entity",
+    "c0070": "Date of last update",
+    "c0080": "Date of integration in the Register of information",
+    "c0090": "Date of deletion in the Register of information",
+    "c0100": "Currency",
+    "c0110": "Value of total assets - of the financial entity",
+}
 
 
 def build_b_01_02_rows(entity: ReportingEntityConfig) -> list[dict[str, str]]:
     """AcmeCorp ne fait pas partie d'un groupe (hypothèse du projet CUz, à confirmer par Lara
     si ce n'est plus le cas) : une seule ligne, l'entité elle-même -- confirmé obligatoire même
     hors groupe par l'Annexe I ("Where the financial entity ... does not belong to a group,
-    only that financial entity shall be reported")."""
+    only that financial entity shall be reported"). ``c0090`` (date de suppression du registre)
+    est NOT_APPLICABLE : l'entité n'a jamais été retirée du registre. ``c0050``/``c0070``/``c0080``
+    et ``c0100``/``c0110`` (total des actifs) restent NOT_COLLECTED : aucune source CUz
+    n'alimente la hiérarchie de groupe (même hors groupe, un code de rôle officiel est attendu),
+    les dates de mise à jour/intégration, ni le total des actifs de l'entité."""
     return [
         {
-            "lei": entity.lei,
-            "entity_name": entity.name,
-            "country": entity.country,
-            "type_of_financial_entity": entity_type_to_eba_code(entity.entity_type),
-            # Valeur officielle de la liste déroulante DPM non confirmée (gap analysis §2) :
-            # on sait seulement que ce champ reste obligatoire même hors groupe.
-            "hierarchy_within_group": NOT_COLLECTED,
-            "lei_of_direct_parent": NOT_APPLICABLE,  # pas de groupe, pas de parent
+            "c0010": entity.lei,
+            "c0020": entity.name,
+            "c0030": country_to_eba_code(entity.country),
+            "c0040": entity_type_to_eba_code(entity.entity_type),
+            "c0050": NOT_COLLECTED,
+            "c0060": NOT_APPLICABLE,  # pas de groupe, pas de parent
+            "c0070": NOT_COLLECTED,
+            "c0080": NOT_COLLECTED,
+            "c0090": NOT_APPLICABLE,  # jamais supprimée du registre
+            "c0100": NOT_COLLECTED,
+            "c0110": NOT_COLLECTED,
         }
     ]
 
@@ -213,7 +263,13 @@ def build_b_01_02_rows(entity: ReportingEntityConfig) -> list[dict[str, str]]:
 # officiellement légitime (confirmé par une Q&A EIOPA citée dans le gap analysis §2), pas un
 # gap de données.
 
-B_01_03_FIELDNAMES = ["branch_identifier", "branch_country", "lei_of_financial_entity"]
+B_01_03_FIELDNAMES = ["c0010", "c0020", "c0030", "c0040"]
+B_01_03_HEADER_LABELS = {
+    "c0010": "Identification code of the branch",
+    "c0020": "LEI of the financial entity head office of the branch",
+    "c0030": "Name of the branch",
+    "c0040": "Country of the branch",
+}
 
 
 def build_b_01_03_rows() -> list[dict[str, str]]:
@@ -222,26 +278,32 @@ def build_b_01_03_rows() -> list[dict[str, str]]:
 
 # ── B_02.01 — Contrats : informations générales ─────────────────────────────────────────────
 
-B_02_01_FIELDNAMES = [
-    "contract_reference_number",
-    "type_of_arrangement",
-    "overarching_arrangement_reference",
-    "currency",
-    "annual_cost",
-]
+B_02_01_FIELDNAMES = ["c0010", "c0020", "c0030", "c0040", "c0050"]
+B_02_01_HEADER_LABELS = {
+    "c0010": "Contractual arrangement reference number",
+    "c0020": "Type of contractual arrangement",
+    "c0030": "Overarching contractual arrangement reference number",
+    "c0040": "Currency of the amount reported in RT.02.01.0050",
+    "c0050": "Annual expense or estimated cost of the contractual arrangement for the past year",
+}
 
 
 def build_b_02_01_rows(contracts: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """``c0020`` (type d'arrangement) est posé à ``eba_CO:x1`` ("Standalone arrangement") pour
+    chaque contrat : ce n'est pas une donnée devinée mais une conséquence structurelle du modèle
+    CUz, qui ne représente aujourd'hui aucun lien entre contrats (pas de concept "accord-cadre" /
+    "accord subséquent") -- chaque contrat connu est donc nécessairement autonome au sens de ce
+    champ. ``c0030`` (référence de l'accord englobant) est en conséquence NOT_APPLICABLE."""
     rows = []
     for c in contracts:
         attrs = c.get("attributes") or {}
         rows.append(
             {
-                "contract_reference_number": c["contract_reference_number"],
-                "type_of_arrangement": NOT_COLLECTED,  # pas dans le CSV contrats aujourd'hui
-                "overarching_arrangement_reference": NOT_APPLICABLE,  # pas de hiérarchie modélisée
-                "currency": attrs.get("currency") or NOT_COLLECTED,
-                "annual_cost": attrs.get("annual_cost") or NOT_COLLECTED,
+                "c0010": c["contract_reference_number"],
+                "c0020": "eba_CO:x1",
+                "c0030": NOT_APPLICABLE,
+                "c0040": currency_to_eba_code(attrs.get("currency")),
+                "c0050": attrs.get("annual_cost") or NOT_COLLECTED,
             }
         )
     return rows
@@ -250,54 +312,81 @@ def build_b_02_01_rows(contracts: list[dict[str, Any]]) -> list[dict[str, str]]:
 # ── B_02.02 — Contrats : informations spécifiques ───────────────────────────────────────────
 
 B_02_02_FIELDNAMES = [
-    "contract_reference_number",
-    "lei_of_financial_entity",
-    "provider_id_code",
-    "provider_id_code_type",
-    "function_id",
-    "type_of_ict_service",
-    "country_of_provision",
-    "start_date",
-    "end_date",
-    "termination_reason",
-    "notice_period_fe_days",
-    "notice_period_tpp_days",
-    "governing_law_country",
-    "storage_of_data",
-    "data_at_rest_country",
-    "data_management_country",
-    "data_sensitivity",
-    "reliance_level",
+    "c0010",
+    "c0020",
+    "c0030",
+    "c0040",
+    "c0050",
+    "c0060",
+    "c0070",
+    "c0080",
+    "c0090",
+    "c0100",
+    "c0110",
+    "c0120",
+    "c0130",
+    "c0140",
+    "c0150",
+    "c0160",
+    "c0170",
+    "c0180",
 ]
+B_02_02_HEADER_LABELS = {
+    "c0010": "Contractual arrangement reference number",
+    "c0020": "LEI of the entity making use of the ICT service(s)",
+    "c0030": "Identification code of the ICT third-party service provider",
+    "c0040": "Type of code to identify the ICT third-party service provider",
+    "c0050": "Function identifier",
+    "c0060": "Type of ICT services",
+    "c0070": "Start date of the contractual arrangement",
+    "c0080": "End date of the contractual arrangement",
+    "c0090": "Reason of the termination or ending of the contractual arrangement",
+    "c0100": "Notice period for the financial entity making use of the ICT service(s)",
+    "c0110": "Notice period for the ICT third-party service provider",
+    "c0120": "Country of the governing law of the contractual arrangement",
+    "c0130": "Country of provision of the ICT services",
+    "c0140": "Storage of data",
+    "c0150": "Location of the data at rest (storage)",
+    "c0160": "Location of management of the data (processing)",
+    "c0170": "Sensitiveness of the data stored by the ICT third-party service provider",
+    "c0180": "Level of reliance on the ICT service supporting the critical or important function.",
+}
 
 
 def build_b_02_02_rows(
     contracts: list[dict[str, Any]], entity: ReportingEntityConfig
 ) -> list[dict[str, str]]:
+    """``c0170`` (sensibilité des données) et ``c0180`` (niveau de dépendance) restent
+    NOT_COLLECTED malgré la présence de ``data_sensitivity``/``reliance_level`` dans le CSV
+    contrats : ce sont des échelles internes CUz ("confidential"/"personal_data",
+    "high"/"medium") qui ne correspondent pas terme à terme à l'énumération officielle
+    (Low/Medium/High pour la sensibilité ; Not significant/Low/Material/Full pour la dépendance)
+    -- les convertir serait un jugement de fond, pas un renommage, donc une fabrication
+    potentielle (même principe que la criticité, gap analysis §3.3)."""
     rows = []
     for c in contracts:
         attrs = c.get("attributes") or {}
         provider_lei = c.get("provider_lei")
         rows.append(
             {
-                "contract_reference_number": c["contract_reference_number"],
-                "lei_of_financial_entity": entity.lei,
-                "provider_id_code": provider_lei or c["provider_id"],
-                "provider_id_code_type": LEI_CODE_TYPE if provider_lei else INTERNAL_ID_CODE_TYPE,
-                "function_id": c.get("function_id") or NOT_APPLICABLE,
-                "type_of_ict_service": attrs.get("type_of_ict_services") or NOT_COLLECTED,
-                "country_of_provision": attrs.get("country_of_provision") or NOT_COLLECTED,
-                "start_date": attrs.get("start_date") or NOT_COLLECTED,
-                "end_date": attrs.get("end_date") or NOT_COLLECTED,
-                "termination_reason": attrs.get("termination_reason") or NOT_COLLECTED,
-                "notice_period_fe_days": attrs.get("notice_period_fe_days") or NOT_COLLECTED,
-                "notice_period_tpp_days": attrs.get("notice_period_tpp_days") or NOT_COLLECTED,
-                "governing_law_country": attrs.get("governing_law_country") or NOT_COLLECTED,
-                "storage_of_data": NOT_COLLECTED,  # pas dans le CSV contrats aujourd'hui
-                "data_at_rest_country": attrs.get("data_at_rest_country") or NOT_COLLECTED,
-                "data_management_country": attrs.get("data_management_country") or NOT_COLLECTED,
-                "data_sensitivity": attrs.get("data_sensitivity") or NOT_COLLECTED,
-                "reliance_level": attrs.get("reliance_level") or NOT_COLLECTED,
+                "c0010": c["contract_reference_number"],
+                "c0020": entity.lei,
+                "c0030": provider_lei or c["provider_id"],
+                "c0040": LEI_CODE_TYPE if provider_lei else NOT_COLLECTED,
+                "c0050": c.get("function_id") or NOT_APPLICABLE,
+                "c0060": ict_service_type_to_eba_code(attrs.get("type_of_ict_services")),
+                "c0070": attrs.get("start_date") or NOT_COLLECTED,
+                "c0080": attrs.get("end_date") or NOT_COLLECTED,
+                "c0090": attrs.get("termination_reason") or NOT_COLLECTED,
+                "c0100": attrs.get("notice_period_fe_days") or NOT_COLLECTED,
+                "c0110": attrs.get("notice_period_tpp_days") or NOT_COLLECTED,
+                "c0120": country_to_eba_code(attrs.get("governing_law_country")),
+                "c0130": country_to_eba_code(attrs.get("country_of_provision")),
+                "c0140": NOT_COLLECTED,  # pas de booléen "stockage de données" dans le CSV contrats
+                "c0150": country_to_eba_code(attrs.get("data_at_rest_country")),
+                "c0160": country_to_eba_code(attrs.get("data_management_country")),
+                "c0170": NOT_COLLECTED,  # échelle interne non convertible, voir docstring
+                "c0180": NOT_COLLECTED,  # échelle interne non convertible, voir docstring
             }
         )
     return rows
@@ -306,7 +395,12 @@ def build_b_02_02_rows(
 # ── B_02.03 — Contrats intra-groupe ──────────────────────────────────────────────────────────
 # Non applicable : AcmeCorp n'appartient pas à un groupe.
 
-B_02_03_FIELDNAMES = ["contract_reference_number", "related_contract_reference_number"]
+B_02_03_FIELDNAMES = ["c0010", "c0020", "c0030"]
+B_02_03_HEADER_LABELS = {
+    "c0010": "Contractual arrangement reference number",
+    "c0020": "Contractual arrangement linked to the contractual arrangement referred in RT.02.03.0010",
+    "c0030": "Link",
+}
 
 
 def build_b_02_03_rows() -> list[dict[str, str]]:
@@ -315,23 +409,29 @@ def build_b_02_03_rows() -> list[dict[str, str]]:
 
 # ── B_03.01 — Entités signataires côté entité financière ────────────────────────────────────
 
-B_03_01_FIELDNAMES = ["contract_reference_number", "lei_of_signing_entity", "extra_column_note"]
+B_03_01_FIELDNAMES = ["c0010", "c0020", "c0030"]
+B_03_01_HEADER_LABELS = {
+    "c0010": "Contractual arrangement reference number",
+    "c0020": "LEI of the entity signing the contractual arrangement",
+    "c0030": "Link",
+}
 
 
 def build_b_03_01_rows(
     contracts: list[dict[str, Any]], entity: ReportingEntityConfig
 ) -> list[dict[str, str]]:
     """AcmeCorp n'appartenant pas à un groupe, l'entité signataire est toujours l'entité
-    elle-même (pas de délégation intra-groupe possible)."""
+    elle-même (pas de délégation intra-groupe possible). ``c0030`` ("Link") était une colonne
+    non expliquée dans DEC-017/018 -- l'Annexe 2 annotée (DEC-020) confirme qu'il s'agit d'un
+    indicateur booléen de présence du lien, avec valeur exemple "TRUE" -- toujours vrai pour
+    toute ligne que ce module produit, puisqu'une ligne n'existe que si le lien existe."""
     rows = []
     for c in contracts:
         rows.append(
             {
-                "contract_reference_number": c["contract_reference_number"],
-                "lei_of_signing_entity": entity.lei,
-                # Une Q&A EBA demande elle-même à quoi sert cette colonne supplémentaire du
-                # template (gap analysis §2) --- non résolu publiquement au moment de l'écriture.
-                "extra_column_note": NOT_COLLECTED,
+                "c0010": c["contract_reference_number"],
+                "c0020": entity.lei,
+                "c0030": "true",
             }
         )
     return rows
@@ -339,12 +439,12 @@ def build_b_03_01_rows(
 
 # ── B_03.02 — Prestataires signataires ──────────────────────────────────────────────────────
 
-B_03_02_FIELDNAMES = [
-    "contract_reference_number",
-    "provider_id_code",
-    "provider_id_code_type",
-    "extra_column_note",
-]
+B_03_02_FIELDNAMES = ["c0010", "c0020", "c0030"]
+B_03_02_HEADER_LABELS = {
+    "c0010": "Contractual arrangement reference number",
+    "c0020": "Identification code of ICT third-party service provider",
+    "c0030": "Type of code to identify the ICT third-party service provider",
+}
 
 
 def build_b_03_02_rows(contracts: list[dict[str, Any]]) -> list[dict[str, str]]:
@@ -353,10 +453,9 @@ def build_b_03_02_rows(contracts: list[dict[str, Any]]) -> list[dict[str, str]]:
         provider_lei = c.get("provider_lei")
         rows.append(
             {
-                "contract_reference_number": c["contract_reference_number"],
-                "provider_id_code": provider_lei or c["provider_id"],
-                "provider_id_code_type": LEI_CODE_TYPE if provider_lei else INTERNAL_ID_CODE_TYPE,
-                "extra_column_note": NOT_COLLECTED,  # même colonne ambiguë que B_03.01/B_03.03
+                "c0010": c["contract_reference_number"],
+                "c0020": provider_lei or c["provider_id"],
+                "c0030": LEI_CODE_TYPE if provider_lei else NOT_COLLECTED,
             }
         )
     return rows
@@ -364,8 +463,16 @@ def build_b_03_02_rows(contracts: list[dict[str, Any]]) -> list[dict[str, str]]:
 
 # ── B_03.03 — Entités signataires pour fournir des services à d'autres entités du groupe ────
 # Non applicable : pas de groupe, AcmeCorp ne fournit de services ICT à aucune autre entité.
+# Note : le code officiel de la 3e colonne est bien "0031" (pas "0030"), tel qu'annoté dans le
+# gabarit officiel -- un écart de numérotation confirmé par la source, pas une faute de frappe
+# introduite ici.
 
-B_03_03_FIELDNAMES = ["contract_reference_number", "lei_of_signing_entity", "extra_column_note"]
+B_03_03_FIELDNAMES = ["c0010", "c0020", "c0031"]
+B_03_03_HEADER_LABELS = {
+    "c0010": "Contractual arrangement reference number",
+    "c0020": "LEI of the entity providing ICT services",
+    "c0031": "Link",
+}
 
 
 def build_b_03_03_rows() -> list[dict[str, str]]:
@@ -374,28 +481,29 @@ def build_b_03_03_rows() -> list[dict[str, str]]:
 
 # ── B_04.01 — Entités utilisatrices des services ICT ────────────────────────────────────────
 
-B_04_01_FIELDNAMES = [
-    "contract_reference_number",
-    "lei_of_financial_entity",
-    "branch_identifier",
-    "type_of_ict_service",
-]
+B_04_01_FIELDNAMES = ["c0010", "c0020", "c0030", "c0040"]
+B_04_01_HEADER_LABELS = {
+    "c0010": "Contractual arrangement reference number",
+    "c0020": "LEI of the entity making use of the ICT service(s)",
+    "c0030": "Nature of the entity making use of the ICT service(s)",
+    "c0040": "Identification code of the branch",
+}
 
 
 def build_b_04_01_rows(
     contracts: list[dict[str, Any]], entity: ReportingEntityConfig
 ) -> list[dict[str, str]]:
+    """``c0030`` utilise l'énumération officielle confirmée (``eba_ZZ:x839`` "not a branch") :
+    AcmeCorp elle-même fait usage du service, et n'est pas une succursale (même hypothèse déjà
+    établie pour B_01.03). ``c0040`` reste NOT_APPLICABLE en conséquence."""
     rows = []
     for c in contracts:
-        attrs = c.get("attributes") or {}
         rows.append(
             {
-                "contract_reference_number": c["contract_reference_number"],
-                "lei_of_financial_entity": entity.lei,
-                # Colonne obligatoire seulement si l'entité est une succursale (gap analysis §2)
-                # --- AcmeCorp n'en est pas une : NOT_APPLICABLE, pas NOT_COLLECTED.
-                "branch_identifier": NOT_APPLICABLE,
-                "type_of_ict_service": attrs.get("type_of_ict_services") or NOT_COLLECTED,
+                "c0010": c["contract_reference_number"],
+                "c0020": entity.lei,
+                "c0030": "eba_ZZ:x839",
+                "c0040": NOT_APPLICABLE,
             }
         )
     return rows
@@ -403,12 +511,33 @@ def build_b_04_01_rows(
 
 # ── B_05.01 — Prestataires tiers ICT ────────────────────────────────────────────────────────
 
-B_05_01_FIELDNAMES = ["c0010", "c0010_type", "c0050", "c0080"]
+B_05_01_FIELDNAMES = [
+    "c0010",
+    "c0020",
+    "c0030",
+    "c0040",
+    "c0050",
+    "c0060",
+    "c0070",
+    "c0080",
+    "c0090",
+    "c0100",
+    "c0110",
+    "c0120",
+]
 B_05_01_HEADER_LABELS = {
-    "c0010": "Identification code of the third-party service provider",
-    "c0010_type": "Type of code to identify the third-party service provider",
-    "c0050": "Legal name of the third-party service provider",
-    "c0080": "Country of the third-party service provider's headquarters",
+    "c0010": "Identification code of ICT third-party service provider",
+    "c0020": "Type of code to identify the ICT third-party service provider",
+    "c0030": "Additional identification code of ICT third-party service provider",
+    "c0040": "Type of additional identification code of the ICT third-party service provider",
+    "c0050": "Legal name of the ICT third-party service provider",
+    "c0060": "Name of the ICT third-party service provider in Latin alphabet",
+    "c0070": "Type of person of the ICT third-party service provider",
+    "c0080": "Country of the ICT third-party service provider's headquarters",
+    "c0090": "Currency of the amount reported in RT.05.01.0070",
+    "c0100": "Total annual expense or estimated cost of the ICT third-party service provider",
+    "c0110": "Identification code of the ICT third-party service provider's ultimate parent undertaking",
+    "c0120": "Type of code to identify the ICT third-party service provider's ultimate parent undertaking",
 }
 
 
@@ -416,17 +545,33 @@ def build_b_05_01_rows(third_parties: list[dict[str, Any]]) -> list[dict[str, st
     """``third_parties`` : une entrée par nœud THIRD_PARTY, avec au moins ``node_id``, ``name``
     et ``attributes`` (dict déjà parsé, pas la chaîne JSON brute). Si ``attributes.lei`` est
     posé (packages/loaders/third_party_lei_loader.py), il est utilisé comme identifiant réel ;
-    sinon on retombe sur l'identifiant interne CUz, jamais présenté comme un LEI."""
+    sinon on retombe sur l'identifiant interne CUz, jamais présenté comme un LEI/code national
+    (cf. ``LEI_CODE_TYPE``/``NATIONAL_CODE_TYPE`` en tête de module).
+
+    ``c0060`` (nom en alphabet latin) reprend le nom légal tel quel : AcmeCorp et ses
+    prestataires connus utilisent déjà des noms en alphabet latin, donc ce n'est pas une
+    invention mais une reformulation exacte d'un fait déjà connu. Toutes les autres colonnes
+    (identifiants additionnels, type de personne, siège, montants, société mère ultime) restent
+    NOT_COLLECTED -- aucune source CUz ne les alimente aujourd'hui."""
     rows = []
     for tp in third_parties:
         attrs = tp.get("attributes") or {}
         lei = attrs.get("lei")
+        name = tp.get("name") or NOT_COLLECTED
         rows.append(
             {
                 "c0010": lei or tp["node_id"],
-                "c0010_type": LEI_CODE_TYPE if lei else INTERNAL_ID_CODE_TYPE,
-                "c0050": tp.get("name") or NOT_COLLECTED,
-                "c0080": attrs.get("country") or NOT_COLLECTED,
+                "c0020": LEI_CODE_TYPE if lei else NOT_COLLECTED,
+                "c0030": NOT_COLLECTED,
+                "c0040": NOT_COLLECTED,
+                "c0050": name,
+                "c0060": name,
+                "c0070": NOT_COLLECTED,
+                "c0080": country_to_eba_code(attrs.get("country")),
+                "c0090": NOT_COLLECTED,
+                "c0100": NOT_COLLECTED,
+                "c0110": NOT_COLLECTED,
+                "c0120": NOT_COLLECTED,
             }
         )
     return rows
@@ -434,27 +579,37 @@ def build_b_05_01_rows(third_parties: list[dict[str, Any]]) -> list[dict[str, st
 
 # ── B_05.02 — Chaîne d'approvisionnement des services ICT ───────────────────────────────────
 
-B_05_02_FIELDNAMES = [
-    "contract_reference_number",
-    "provider_id_code",
-    "provider_id_code_type",
-    "chain_rank",
-]
+B_05_02_FIELDNAMES = ["c0010", "c0020", "c0030", "c0040", "c0050", "c0060", "c0070"]
+B_05_02_HEADER_LABELS = {
+    "c0010": "Contractual arrangement reference number",
+    "c0020": "Type of ICT services",
+    "c0030": "Identification code of the ICT third-party service provider",
+    "c0040": "Type of code to identify the ICT third-party service provider",
+    "c0050": "Rank",
+    "c0060": "Identification code of the recipient of sub-contracted ICT services",
+    "c0070": "Type of code to identify the recipient of sub-contracted ICT services",
+}
 
 
 def build_b_05_02_rows(contracts: list[dict[str, Any]]) -> list[dict[str, str]]:
     """CUz ne modélise aujourd'hui que le prestataire direct de chaque contrat --- aucune donnée
-    de sous-traitance en cascade (gap analysis §2). Chaque ligne est donc rang 1 (direct) ; un
-    vrai rang 2+ nécessiterait un concept "sous-traitant" absent du graphe aujourd'hui."""
+    de sous-traitance en cascade (gap analysis §2). Chaque ligne est donc rang 1 (direct) ;
+    ``c0060``/``c0070`` (destinataire d'un service sous-traité, s'il existe) restent
+    NOT_COLLECTED plutôt que NOT_APPLICABLE : l'absence d'une chaîne de sous-traitance au-delà
+    du rang 1 n'est pas structurellement exclue dans la réalité, seulement non modélisée ici."""
     rows = []
     for c in contracts:
+        attrs = c.get("attributes") or {}
         provider_lei = c.get("provider_lei")
         rows.append(
             {
-                "contract_reference_number": c["contract_reference_number"],
-                "provider_id_code": provider_lei or c["provider_id"],
-                "provider_id_code_type": LEI_CODE_TYPE if provider_lei else INTERNAL_ID_CODE_TYPE,
-                "chain_rank": "1",  # direct -- pas de sous-traitant modélisé, voir docstring
+                "c0010": c["contract_reference_number"],
+                "c0020": ict_service_type_to_eba_code(attrs.get("type_of_ict_services")),
+                "c0030": provider_lei or c["provider_id"],
+                "c0040": LEI_CODE_TYPE if provider_lei else NOT_COLLECTED,
+                "c0050": "1",  # direct -- pas de sous-traitant modélisé, voir docstring
+                "c0060": NOT_COLLECTED,
+                "c0070": NOT_COLLECTED,
             }
         )
     return rows
@@ -462,13 +617,29 @@ def build_b_05_02_rows(contracts: list[dict[str, Any]]) -> list[dict[str, str]]:
 
 # ── B_06.01 — Fonctions ──────────────────────────────────────────────────────────────────────
 
-B_06_01_FIELDNAMES = ["c0010", "c0020", "c0030", "c0040", "c0050"]
+B_06_01_FIELDNAMES = [
+    "c0010",
+    "c0020",
+    "c0030",
+    "c0040",
+    "c0050",
+    "c0060",
+    "c0070",
+    "c0080",
+    "c0090",
+    "c0100",
+]
 B_06_01_HEADER_LABELS = {
-    "c0010": "Function identifier",
-    "c0020": "Type of licenced activity",
+    "c0010": "Function Identifier",
+    "c0020": "Licenced activity",
     "c0030": "Function name",
     "c0040": "LEI of the financial entity",
     "c0050": "Criticality or importance assessment",
+    "c0060": "Reasons for criticality or importance",
+    "c0070": "Date of the last assessment of criticality or importance",
+    "c0080": "Recovery time objective of the function",
+    "c0090": "Recovery point objective of the function",
+    "c0100": "Impact of discontinuing the function",
 }
 
 
@@ -478,22 +649,40 @@ def build_b_06_01_rows(
     """``functions`` : une entrée par nœud BUSINESS_FUNCTION/BUSINESS_PROCESS, avec au moins
     ``node_id``, ``name`` et ``criticality_raw`` (propriété native, peut être None).
 
-    ``c0020`` ("Type of licenced activity", code ``eba_TA:xNNN``) a été ajouté le 10/12/2026
-    (DEC-019) après lecture de l'Annexe 2 de l'ITS fournie par Lara : cette colonne existe
-    réellement dans le template officiel et avait été omise jusqu'ici. Elle reste NOT_COLLECTED
-    -- CUz ne modélise pas, au niveau d'une fonction métier individuelle, quelle(s) activité(s)
-    licenciées (parmi la liste de l'Annexe 2, propre au type d'entité) cette fonction supporte ;
-    déduire un code ``eba_TA:x...`` à partir du seul nom de la fonction serait fabriquer un
-    résultat (DEC-006/007)."""
+    ``c0020`` ("Type of licenced activity") reste NOT_COLLECTED (DEC-019) : CUz ne modélise pas,
+    par fonction, quelle activité licenciée (liste de l'Annexe 2) elle supporte.
+
+    ``c0050`` ("Criticality or importance assessment") est une énumération officielle
+    (Yes/No/"Assessment not performed"), PAS l'échelle interne CUz à 4 niveaux
+    (``criticality_raw``). AcmeCorp n'a jamais fait réaliser l'évaluation formelle requise par
+    DORA Art. 3(29)/RTS -- CUz ne peut donc affirmer ni Oui ni Non sans fabriquer un résultat
+    réglementaire à partir d'un champ ServiceNow interne qui mesure autre chose. Choix retenu :
+    NOT_COLLECTED plutôt que ``eba_BT:x21`` ("Assessment not performed") -- ce dernier affirmerait
+    positivement qu'aucune évaluation n'existe nulle part chez AcmeCorp, ce que CUz ne peut pas
+    garantir (seulement que CUz n'en a pas connaissance). L'indication interne non autoritaire
+    (``criticality_raw``) est en revanche placée dans ``c0060`` ("Reasons..."), un champ texte
+    libre non contraint par une énumération -- là, l'exposer comme hypothèse de travail explicite
+    est honnête et utile, pas une fabrication."""
     rows = []
     for fn in functions:
+        criticality_raw = fn.get("criticality_raw")
         rows.append(
             {
                 "c0010": fn["node_id"],
                 "c0020": NOT_COLLECTED,
                 "c0030": fn.get("name") or NOT_COLLECTED,
                 "c0040": entity.lei,
-                "c0050": map_criticality_to_roi_hint(fn.get("criticality_raw")),
+                "c0050": NOT_COLLECTED,
+                "c0060": (
+                    f"Indication interne CUz (non vérifiée, non autoritaire) : "
+                    f"criticality_raw={criticality_raw}"
+                    if criticality_raw
+                    else NOT_COLLECTED
+                ),
+                "c0070": NOT_COLLECTED,
+                "c0080": NOT_COLLECTED,
+                "c0090": NOT_COLLECTED,
+                "c0100": NOT_COLLECTED,
             }
         )
     return rows
@@ -502,42 +691,68 @@ def build_b_06_01_rows(
 # ── B_07.01 — Évaluation des services ICT ───────────────────────────────────────────────────
 
 B_07_01_FIELDNAMES = [
-    "contract_reference_number",
-    "provider_id_code",
-    "provider_id_code_type",
-    "type_of_ict_service",
-    "substitutability",
-    "last_audit_date",
-    "exit_plan_exists",
-    "alternative_provider_identified",
+    "c0010",
+    "c0020",
+    "c0030",
+    "c0040",
+    "c0050",
+    "c0060",
+    "c0070",
+    "c0080",
+    "c0090",
+    "c0100",
+    "c0110",
+    "c0120",
 ]
+B_07_01_HEADER_LABELS = {
+    "c0010": "Contractual arrangement reference number",
+    "c0020": "Identification code of the ICT third-party service provider",
+    "c0030": "Type of code to identify the ICT third-party service provider",
+    "c0040": "Type of ICT services",
+    "c0050": "Substitutability of the ICT third-party service provider",
+    "c0060": (
+        "Reason if the ICT third-party service provider is considered not substitutable "
+        "or difficult to be substitutable"
+    ),
+    "c0070": "Date of the last audit on the ICT third-party service provider",
+    "c0080": "Existence of an exit plan",
+    "c0090": "Possibility of reintegration of the contracted ICT service",
+    "c0100": "Impact of discontinuing the ICT services",
+    "c0110": "Are there alternative ICT third-party service providers identified?",
+    "c0120": "Identification of alternative ICT TPP",
+}
 
 
 def build_b_07_01_rows(contracts: list[dict[str, Any]]) -> list[dict[str, str]]:
     """``contracts`` entrées enrichies de ``provider_exit_plan_status`` (attribut natif
     THIRD_PARTY ``exit_plan_status``, posé par le mapper ServiceNow, cf. gap analysis §3.1 ---
-    seul champ officiel de ce template que CUz alimente réellement aujourd'hui)."""
+    seul champ officiel de ce template que CUz alimente réellement aujourd'hui).
+
+    ``c0080`` utilise l'énumération officielle confirmée (``eba_BT:x28``/``eba_BT:x29``)
+    uniquement quand ServiceNow confirme explicitement l'absence de plan ("none") -- un signal
+    positif, pas une case vide. Dans tout autre cas (statut renseigné mais non "none", ou
+    complètement absent), NOT_COLLECTED : CUz ne peut pas non plus affirmer "Oui" sans
+    confirmation explicite."""
     rows = []
     for c in contracts:
         attrs = c.get("attributes") or {}
         provider_lei = c.get("provider_lei")
         exit_plan_status = c.get("provider_exit_plan_status")
-        if exit_plan_status == "none":
-            exit_plan_exists = "false"
-        elif exit_plan_status:
-            exit_plan_exists = NOT_COLLECTED  # vocabulaire interne non mappé à bit officiel
-        else:
-            exit_plan_exists = NOT_COLLECTED
+        exit_plan_exists = EXIT_PLAN_NO if exit_plan_status == "none" else NOT_COLLECTED
         rows.append(
             {
-                "contract_reference_number": c["contract_reference_number"],
-                "provider_id_code": provider_lei or c["provider_id"],
-                "provider_id_code_type": LEI_CODE_TYPE if provider_lei else INTERNAL_ID_CODE_TYPE,
-                "type_of_ict_service": attrs.get("type_of_ict_services") or NOT_COLLECTED,
-                "substitutability": NOT_COLLECTED,  # jugement humain, jamais déduit
-                "last_audit_date": NOT_COLLECTED,  # pas de registre d'audits dans CUz
-                "exit_plan_exists": exit_plan_exists,
-                "alternative_provider_identified": NOT_COLLECTED,
+                "c0010": c["contract_reference_number"],
+                "c0020": provider_lei or c["provider_id"],
+                "c0030": LEI_CODE_TYPE if provider_lei else NOT_COLLECTED,
+                "c0040": ict_service_type_to_eba_code(attrs.get("type_of_ict_services")),
+                "c0050": NOT_COLLECTED,  # jugement humain, jamais déduit
+                "c0060": NOT_COLLECTED,
+                "c0070": NOT_COLLECTED,  # pas de registre d'audits dans CUz
+                "c0080": exit_plan_exists,
+                "c0090": NOT_COLLECTED,
+                "c0100": NOT_COLLECTED,
+                "c0110": NOT_COLLECTED,
+                "c0120": NOT_APPLICABLE,  # pas d'alternative identifiée -- rien à nommer ici
             }
         )
     return rows
@@ -559,8 +774,8 @@ def build_b_99_01_rows() -> list[dict[str, str]]:
 
 
 def render_table_csv(fieldnames: list[str], rows: list[dict[str, str]]) -> str:
-    """En-têtes en minuscules, conforme à la convention plain-CSV ESA observée (cf. gap
-    analysis §1, guide CSSF) --- pas le format binaire xBRL-CSV réel."""
+    """En-têtes conformes à la convention plain-CSV ESA observée (cf. gap analysis §1, guide
+    CSSF) --- pas le format binaire xBRL-CSV réel."""
     output = io.StringIO()
     writer = csv.DictWriter(output, fieldnames=fieldnames)
     writer.writeheader()
@@ -583,10 +798,13 @@ par erreur, et ce n'est pas une valeur d'enumeration officielle ESA.
 Toute case marquee #NOT_APPLICABLE correspond a un champ dont la structure reelle d'AcmeCorp
 (entite unique, sans groupe, sans succursale) rend la non-reponse legitime.
 
-Les colonnes de B_05.01 et B_06.01 utilisent les codes officiels du Data Point Model (cNNNN),
-verifies contre le PDF "Data Model for DORA RoI" de l'EBA. Les colonnes de tous les autres
-templates sont nommees de facon descriptive : leur code DPM exact reste a confirmer contre les
-gabarits Excel annotes officiels (non telechargeables depuis ce sandbox, voir gap analysis §5).
+Depuis le 10/12/2026 (DEC-020), les colonnes des 15 templates utilisent leurs codes officiels
+reels (cNNNN) et leurs libelles exacts, confirmes contre le gabarit annote officiel de l'EBA
+("20241217 Annotated Table Layout DORADORA 4.0") fourni par Lara. Les valeurs d'enumeration
+officielles (eba_...) ne sont utilisees que lorsqu'un mappage deterministe et verifie existe
+depuis la donnee CUz reelle (codes pays/devise, type d'entite, type de code d'identifiant) --
+jamais une correspondance semantique devinee (ex. echelles de criticite/sensibilite internes
+CUz vers les echelles reglementaires officielles, qui restent #NOT_COLLECTED).
 
 Aucun LEI de ce zip n'est enregistre aupres d'un LOU GLEIF reel (voir
 tests/fixtures/acmecorp_roi_entity.json / acmecorp_third_party_lei.csv).
