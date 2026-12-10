@@ -11,9 +11,10 @@ DEC-008), export réglementaire.
       CSV concurrent (voir DEC-008 : le guide en proposait un différent, divergent du format déjà
       en place). Conservé pour compatibilité (frontend + tests existants) --- voir ci-dessous
       pour ce qu'il ne faut pas en déduire.
-  GET /api/v1/tenants/{tenant_id}/compliance/dora/export/roi         → extrait partiel au format
-      officiel ESA (P2.17, docs/dora-roi-format-gap-analysis.md). PAS un remplacement du CSV
-      ci-dessus : un artefact différent (zip de tables cNNNN), à scope volontairement réduit.
+  GET /api/v1/tenants/{tenant_id}/compliance/dora/export/roi         → extrait visant un scope
+      complet pour la structure réelle d'AcmeCorp, au format officiel ESA (P2.17, DEC-018,
+      docs/dora-roi-format-gap-analysis.md). PAS un remplacement du CSV ci-dessus : un artefact
+      différent (zip de 15 tables), toujours pas un paquet xBRL-CSV soumissible.
 
 Mise à jour (DEC-011/012) : l'instance ServiceNow a été recréée et le mapping cmdb_rel_ci est
 écrit (packages/connectors/servicenow/mapper.py::map_relationship) --- vérifié en conditions
@@ -32,16 +33,32 @@ docs/dora-roi-format-gap-analysis.md.
 """
 
 import json
+import os
 
 from fastapi import APIRouter, Depends
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response, StreamingResponse
 
 from packages.compliance.dora_roi import (
+    ReportingEntityConfig,
     RoiExtract,
+    build_b_01_01_rows,
+    build_b_01_02_rows,
+    build_b_01_03_rows,
+    build_b_02_01_rows,
+    build_b_02_02_rows,
+    build_b_02_03_rows,
+    build_b_03_01_rows,
+    build_b_03_02_rows,
+    build_b_03_03_rows,
+    build_b_04_01_rows,
     build_b_05_01_rows,
+    build_b_05_02_rows,
     build_b_06_01_rows,
+    build_b_07_01_rows,
+    build_b_99_01_rows,
     build_roi_zip,
+    load_reporting_entity_config,
 )
 from packages.detection.rules import make_rule
 from packages.detection.rules.dora import DORA_CONCENTRATION_001
@@ -121,6 +138,30 @@ RETURN bf.id AS node_id, bf.name AS name, bf.criticality_raw AS criticality_raw
 ORDER BY name
 """
 
+# P2.17/DEC-018 : un CONTRACT (packages/loaders/contract_loader.py) est toujours relié à son
+# prestataire par GOVERNED_BY (obligatoire) et, optionnellement, à la fonction qu'il couvre par
+# COVERS (cf. B_02.02 : la fonction couverte n'est pas toujours renseignée dans le CSV source).
+ROI_CONTRACT_CYPHER = """
+MATCH (c:CuzNode {tenant_id: $tenant_id, node_type: 'CONTRACT'})
+MATCH (c)-[gov:CUZ_EDGE]->(tp:CuzNode {tenant_id: $tenant_id})
+WHERE gov.edge_type = 'GOVERNED_BY'
+OPTIONAL MATCH (c)-[cov:CUZ_EDGE]->(bf:CuzNode {tenant_id: $tenant_id})
+WHERE cov.edge_type = 'COVERS'
+RETURN c.external_id AS contract_reference_number,
+       c.attributes AS attributes,
+       tp.id AS provider_id,
+       tp.attributes AS provider_attributes,
+       tp.exit_plan_status AS provider_exit_plan_status,
+       bf.id AS function_id
+ORDER BY contract_reference_number
+"""
+
+# Configuration humaine (équipe conformité), pas une donnée du graphe ni une colonne Postgres
+# tenant --- cf. packages/compliance/dora_roi.py::ReportingEntityConfig pour la justification.
+ROI_ENTITY_CONFIG_PATH = os.getenv(
+    "DORA_ROI_ENTITY_CONFIG", "tests/fixtures/acmecorp_roi_entity.json"
+)
+
 
 def _roi_third_parties(tenant_id: str) -> list[dict]:
     """Une entrée par THIRD_PARTY, attributes désérialisé --- voir
@@ -148,12 +189,58 @@ def _roi_functions(tenant_id: str) -> list[dict]:
     ]
 
 
+def _roi_contracts(tenant_id: str) -> list[dict]:
+    """Une entrée par nœud CONTRACT, prestataire et fonction couverte déjà résolus --- voir
+    packages/compliance/dora_roi.py pour le mapping de ``contracts`` vers B_02.01/B_02.02/
+    B_03.01/B_03.02/B_04.01/B_05.02/B_07.01."""
+    with Neo4jClient.get_driver().session() as session:
+        records = session.run(ROI_CONTRACT_CYPHER, tenant_id=tenant_id).data()
+    rows: list[dict] = []
+    for rec in records:
+        provider_attrs = _load_json(rec["provider_attributes"])
+        rows.append(
+            {
+                "contract_reference_number": rec["contract_reference_number"],
+                "attributes": _load_json(rec["attributes"]),
+                "provider_id": rec["provider_id"],
+                "provider_lei": provider_attrs.get("lei"),
+                "provider_exit_plan_status": rec["provider_exit_plan_status"],
+                "function_id": rec["function_id"],
+            }
+        )
+    return rows
+
+
+def _reporting_entity_config() -> ReportingEntityConfig:
+    """Lit tests/fixtures/acmecorp_roi_entity.json (ou l'équivalent pointé par
+    DORA_ROI_ENTITY_CONFIG) --- une configuration humaine, pas une donnée du graphe
+    (cf. packages/compliance/dora_roi.py::ReportingEntityConfig)."""
+    with open(ROI_ENTITY_CONFIG_PATH, encoding="utf-8") as f:
+        data = json.load(f)
+    return load_reporting_entity_config(data)
+
+
 def _build_roi_zip_bytes(tenant_id: str) -> bytes:
+    entity = _reporting_entity_config()
     third_parties = _roi_third_parties(tenant_id)
     functions = _roi_functions(tenant_id)
+    contracts = _roi_contracts(tenant_id)
     extract = RoiExtract(
+        b_01_01_rows=build_b_01_01_rows(entity),
+        b_01_02_rows=build_b_01_02_rows(entity),
+        b_01_03_rows=build_b_01_03_rows(),
+        b_02_01_rows=build_b_02_01_rows(contracts),
+        b_02_02_rows=build_b_02_02_rows(contracts, entity),
+        b_02_03_rows=build_b_02_03_rows(),
+        b_03_01_rows=build_b_03_01_rows(contracts, entity),
+        b_03_02_rows=build_b_03_02_rows(contracts),
+        b_03_03_rows=build_b_03_03_rows(),
+        b_04_01_rows=build_b_04_01_rows(contracts, entity),
         b_05_01_rows=build_b_05_01_rows(third_parties),
-        b_06_01_rows=build_b_06_01_rows(functions),
+        b_05_02_rows=build_b_05_02_rows(contracts),
+        b_06_01_rows=build_b_06_01_rows(functions, entity),
+        b_07_01_rows=build_b_07_01_rows(contracts),
+        b_99_01_rows=build_b_99_01_rows(),
     )
     return build_roi_zip(extract)
 
@@ -190,12 +277,16 @@ async def export_esa_format(tenant_id: str, _: TokenData = Depends(require_role(
 
 @router.get("/export/roi")
 async def export_roi_format(tenant_id: str, _: TokenData = Depends(require_role(Role.VIEWER))):
-    """Extrait partiel du Register of Information DORA au format officiel ESA (P2.17).
+    """Extrait du Register of Information DORA, visant un scope complet pour la structure réelle
+    d'AcmeCorp (P2.17, DEC-018) : les 15 templates officiels niveau entité (B_01.01 à B_99.01),
+    chacun soit peuplé depuis le graphe CUz (THIRD_PARTY, CONTRACT, BUSINESS_FUNCTION) et la
+    configuration d'entité (tests/fixtures/acmecorp_roi_entity.json), soit marqué vide avec une
+    raison explicite (#NOT_APPLICABLE pour une structure réellement sans objet, #NOT_COLLECTED
+    pour un champ officiel qu'aucune source CUz n'alimente).
 
-    PAS un paquet xBRL-CSV soumissible : seulement les deux tables (B_05.01, B_06.01) où une
-    donnée CUz réelle existe, avec en-têtes officiels (codes cNNNN) et un marqueur explicite
-    #NOT_COLLECTED pour tout champ officiel non alimenté. Scope documenté et justifié dans
-    docs/dora-roi-format-gap-analysis.md et DEC-017 (DECISIONS.md)."""
+    PAS un paquet xBRL-CSV soumissible : voir docs/dora-roi-format-gap-analysis.md pour ce qu'il
+    reste à faire (taxonomie réelle, LEI réellement enregistrés, validation DPM, retour client)
+    et DEC-018 (DECISIONS.md) pour la décision de scope."""
     zip_bytes = await run_in_threadpool(_build_roi_zip_bytes, tenant_id)
     return Response(
         content=zip_bytes,
