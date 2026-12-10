@@ -1,0 +1,9 @@
+{
+  "_comment": "P2.17/DEC-018 : métadonnées de l'entité financière elle-même (AcmeCorp), requises par B_01.01/B_01.02/B_03.01. Ce n'est ni une donnée du graphe Neo4j ni une colonne Postgres existante -- comme pour tests/fixtures/acmecorp_crypto_endpoints.json (P2.16), c'est une configuration humaine maintenue par l'équipe conformité, chargée telle quelle par packages/compliance/dora_roi.py.",
+  "_lei_warning": "lei ci-dessous est une VALEUR DE TEST : structurellement valide (passe le checksum ISO 17442, voir packages/compliance/dora_roi.py::is_valid_lei), mais PAS un LEI réellement enregistré aupres d'un LOU GLEIF. Ne jamais l'utiliser dans une vraie soumission -- voir docs/dora-roi-format-gap-analysis.md section LEI.",
+  "lei": "TESTACMECORP00000157",
+  "name": "AcmeCorp Financial Services",
+  "country": "FR",
+  "entity_type": "credit_institution",
+  "competent_authority": "ACPR (placeholder -- a confirmer par Lara)"
+}

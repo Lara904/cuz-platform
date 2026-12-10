@@ -1,0 +1,3 @@
+contract_reference_number,provider_ref,function_ref,type_of_ict_services,start_date,end_date,termination_reason,notice_period_fe_days,notice_period_tpp_days,governing_law_country,country_of_provision,data_at_rest_country,data_management_country,data_sensitivity,reliance_level,currency,annual_cost
+CTR-ACME-0001,Acme-Payment-SaaS,Paiement client,cloud_computing_services,2024-01-01,,,90,60,FR,FR,FR,FR,confidential,high,EUR,120000
+CTR-ACME-0002,Acme-HR-SaaS,Onboarding fournisseur,software_as_a_service,2023-06-01,,,60,30,FR,IE,IE,IE,personal_data,medium,EUR,45000
