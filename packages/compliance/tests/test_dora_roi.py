@@ -35,6 +35,7 @@ from packages.compliance.dora_roi import (
     build_b_07_01_rows,
     build_b_99_01_rows,
     build_roi_zip,
+    entity_type_to_eba_code,
     is_valid_lei,
     load_reporting_entity_config,
     map_criticality_to_roi_hint,
@@ -102,16 +103,25 @@ def test_b_01_01_is_a_single_row_for_the_reporting_entity():
             "lei": ENTITY.lei,
             "entity_name": ENTITY.name,
             "country": ENTITY.country,
-            "entity_type": ENTITY.entity_type,
+            "entity_type": "eba_CT:x12",  # code officiel, pas le vocabulaire interne CUz
             "competent_authority": ENTITY.competent_authority,
         }
     ]
+
+
+def test_entity_type_to_eba_code_uses_confirmed_annex_2_codes():
+    """eba_CT:x12 = "credit institution", confirmé par l'Annexe 2 de l'ITS fournie par Lara
+    (DEC-019) --- ne pas renvoyer un code deviné pour une valeur absente de la table."""
+    assert entity_type_to_eba_code("credit_institution") == "eba_CT:x12"
+    assert entity_type_to_eba_code("investment_firm") == "eba_CT:x599"
+    assert entity_type_to_eba_code("some_unmapped_future_entity_type") == NOT_COLLECTED
 
 
 def test_b_01_02_reports_the_entity_itself_when_not_part_of_a_group():
     rows = build_b_01_02_rows(ENTITY)
     assert len(rows) == 1
     assert rows[0]["lei"] == ENTITY.lei
+    assert rows[0]["type_of_financial_entity"] == "eba_CT:x12"  # code officiel, pas le raw string
     assert rows[0]["lei_of_direct_parent"] == NOT_APPLICABLE  # pas de groupe, pas de parent
 
 
@@ -240,6 +250,7 @@ def test_b_06_01_maps_function_name_criticality_hint_and_real_entity_lei():
     assert rows == [
         {
             "c0010": "bf-1",
+            "c0020": NOT_COLLECTED,  # type d'activité licenciée -- pas modélisé par fonction
             "c0030": "Paiement client",
             "c0040": ENTITY.lei,
             "c0050": "LIKELY_CRITICAL_OR_IMPORTANT (non vérifié)",

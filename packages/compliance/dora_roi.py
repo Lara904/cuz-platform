@@ -26,6 +26,17 @@ complet il se doit d'être complet") :
     DPM v4.0), que ce sandbox ne peut pas télécharger (cf. gap analysis §5, point 2). Prétendre
     un code officiel non vérifié serait fabriquer un résultat, ce que ce dépôt interdit
     explicitement (DEC-006/DEC-007).
+  - DEC-019 (10/12/2026) : Lara a fourni l'Annexe 2 officielle de l'ITS ("list of licenced
+    activities ... mapped to financial entity types") --- un document réellement différent de
+    l'Annexe I (qui liste les 15 templates et leurs champs) mais qui confirme deux choses
+    vérifiables : (a) la liste complète des codes officiels ``eba_CT:xNNN`` pour le champ "type
+    d'entité financière" (voir ``ENTITY_TYPE_TO_EBA_CODE`` ci-dessous, désormais utilisés dans
+    B_01.01/B_01.02 à la place du vocabulaire interne CUz) ; (b) l'existence d'une colonne
+    ``c0020`` dans B_06.01 ("Type of licenced activity") qui avait été omise, désormais présente
+    mais NOT_COLLECTED (CUz ne modélise pas l'activité licenciée par fonction). Le mappage des
+    13 autres templates vers leurs codes ``cNNNN`` exacts reste non confirmé --- point (a)
+    ci-dessus de la gap analysis §5 reste ouvert, il faut l'Annexe I elle-même (ou le
+    "Reporting technical package" annoté), pas l'Annexe 2.
   - Ce n'est TOUJOURS PAS un paquet xBRL-CSV soumissible (pas de META-INF/reportPackage.json,
     pas de FilingIndicators.csv, pas de validation contre la taxonomie XBRL réelle).
   - Aucun LEI dans ce module n'est un LEI réellement enregistré auprès d'un LOU GLEIF (voir
@@ -62,6 +73,48 @@ _CRITICALITY_TO_ROI_HINT = {
 
 INTERNAL_ID_CODE_TYPE = "INTERNAL_ID"  # jamais "LEI" ni "EUID" : voir docstring du module.
 LEI_CODE_TYPE = "LEI"
+
+# Codes officiels "type d'entité financière" (eba_CT:xNNN) confirmés par l'Annexe 2 de l'ITS
+# ("list of licenced activities ... mapped to financial entity types", fichier fourni par Lara
+# le 10/12/2026, cf. DEC-019). Cette annexe documente explicitement que ces codes alimentent le
+# champ B_06.01.0020, mais la même liste de valeurs est la liste déroulante "type d'entité"
+# utilisée par B_01.01 et B_01.02 -- PAS une invention : reproduction verbatim de la colonne
+# "Code of entity type" du fichier Annexe 2. Clé = vocabulaire interne CUz (``entity_type`` de
+# ReportingEntityConfig), normalisé en snake_case à partir du libellé "Type of entity" officiel.
+ENTITY_TYPE_TO_EBA_CODE = {
+    "credit_institution": "eba_CT:x12",
+    "crowdfunding_service_provider": "eba_CT:x314",
+    "management_company": "eba_CT:x639",
+    "manager_of_alternative_investment_funds": "eba_CT:x307",
+    "central_counterparty": "eba_CT:x643",
+    "central_securities_depository": "eba_CT:x304",
+    "issuer_of_asset_referenced_tokens": "eba_CT:x310",
+    "crypto_asset_service_provider": "eba_CT:x303",
+    "trading_venue": "eba_CT:x305",
+    "payment_institution": "eba_CT:x300",
+    "account_information_service_provider": "eba_CT:x301",
+    "electronic_money_institution": "eba_CT:x302",
+    "data_reporting_service_provider": "eba_CT:x308",
+    "securitisation_repository": "eba_CT:x315",
+    "trade_repository": "eba_CT:x306",
+    "administrator_of_critical_benchmarks": "eba_CT:x313",
+    "credit_rating_agency": "eba_CT:x312",
+    "institution_for_occupational_retirement_provision": "eba_CT:x311",
+    "investment_firm": "eba_CT:x599",
+    "reinsurance_intermediary": "eba_CT:x320",
+    "insurance_intermediary": "eba_CT:x320",
+    "ancillary_insurance_intermediary": "eba_CT:x320",
+    "insurance_or_reinsurance_undertaking": "eba_CT:x309",
+}
+
+
+def entity_type_to_eba_code(entity_type: str) -> str:
+    """Traduit le ``entity_type`` humain de ReportingEntityConfig (ex. "credit_institution") en
+    code officiel ``eba_CT:xNNN`` de la liste déroulante DPM, confirmé par l'Annexe 2 de l'ITS.
+
+    Ne renvoie JAMAIS un code approché ou deviné : une valeur absente de
+    ``ENTITY_TYPE_TO_EBA_CODE`` renvoie NOT_COLLECTED plutôt qu'un code fabriqué (DEC-006/007)."""
+    return ENTITY_TYPE_TO_EBA_CODE.get(entity_type, NOT_COLLECTED)
 
 
 def map_criticality_to_roi_hint(criticality_raw: str | None) -> str:
@@ -118,7 +171,7 @@ def build_b_01_01_rows(entity: ReportingEntityConfig) -> list[dict[str, str]]:
             "lei": entity.lei,
             "entity_name": entity.name,
             "country": entity.country,
-            "entity_type": entity.entity_type,
+            "entity_type": entity_type_to_eba_code(entity.entity_type),
             "competent_authority": entity.competent_authority,
         }
     ]
@@ -146,7 +199,7 @@ def build_b_01_02_rows(entity: ReportingEntityConfig) -> list[dict[str, str]]:
             "lei": entity.lei,
             "entity_name": entity.name,
             "country": entity.country,
-            "type_of_financial_entity": entity.entity_type,
+            "type_of_financial_entity": entity_type_to_eba_code(entity.entity_type),
             # Valeur officielle de la liste déroulante DPM non confirmée (gap analysis §2) :
             # on sait seulement que ce champ reste obligatoire même hors groupe.
             "hierarchy_within_group": NOT_COLLECTED,
@@ -409,9 +462,10 @@ def build_b_05_02_rows(contracts: list[dict[str, Any]]) -> list[dict[str, str]]:
 
 # ── B_06.01 — Fonctions ──────────────────────────────────────────────────────────────────────
 
-B_06_01_FIELDNAMES = ["c0010", "c0030", "c0040", "c0050"]
+B_06_01_FIELDNAMES = ["c0010", "c0020", "c0030", "c0040", "c0050"]
 B_06_01_HEADER_LABELS = {
     "c0010": "Function identifier",
+    "c0020": "Type of licenced activity",
     "c0030": "Function name",
     "c0040": "LEI of the financial entity",
     "c0050": "Criticality or importance assessment",
@@ -422,12 +476,21 @@ def build_b_06_01_rows(
     functions: list[dict[str, Any]], entity: ReportingEntityConfig
 ) -> list[dict[str, str]]:
     """``functions`` : une entrée par nœud BUSINESS_FUNCTION/BUSINESS_PROCESS, avec au moins
-    ``node_id``, ``name`` et ``criticality_raw`` (propriété native, peut être None)."""
+    ``node_id``, ``name`` et ``criticality_raw`` (propriété native, peut être None).
+
+    ``c0020`` ("Type of licenced activity", code ``eba_TA:xNNN``) a été ajouté le 10/12/2026
+    (DEC-019) après lecture de l'Annexe 2 de l'ITS fournie par Lara : cette colonne existe
+    réellement dans le template officiel et avait été omise jusqu'ici. Elle reste NOT_COLLECTED
+    -- CUz ne modélise pas, au niveau d'une fonction métier individuelle, quelle(s) activité(s)
+    licenciées (parmi la liste de l'Annexe 2, propre au type d'entité) cette fonction supporte ;
+    déduire un code ``eba_TA:x...`` à partir du seul nom de la fonction serait fabriquer un
+    résultat (DEC-006/007)."""
     rows = []
     for fn in functions:
         rows.append(
             {
                 "c0010": fn["node_id"],
+                "c0020": NOT_COLLECTED,
                 "c0030": fn.get("name") or NOT_COLLECTED,
                 "c0040": entity.lei,
                 "c0050": map_criticality_to_roi_hint(fn.get("criticality_raw")),

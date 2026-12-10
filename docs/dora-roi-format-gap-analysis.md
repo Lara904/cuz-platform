@@ -297,6 +297,18 @@ moi-même. Pour chacune, voici comment Lara peut la lever :
    simple récupération d'URL ne permet pas — je pourrai alors vérifier précisément les codes de
    colonnes `cNNNN` qui restent non confirmés dans ce document (§1). Idem pour le PDF intégral
    *Final Report JC 2023 85* si une lecture exhaustive est utile.
+   **Mise à jour DEC-019 (10/12/2026)** : Lara a envoyé l'**Annexe 2** de l'ITS (*"list of
+   licenced activities ... mapped to financial entity types"*, `.xlsx`) — un document réel et
+   officiel, mais **différent** de l'Annexe I demandée ci-dessus (l'Annexe 2 ne couvre que la
+   liste déroulante des types d'entité/activités licenciées, pas les 15 templates eux-mêmes).
+   Elle a aussi envoyé un PDF *"EBA Roadmap on strengthening the prudential framework"* qui s'est
+   avéré sans rapport avec DORA (document CRD/CRR pour établissements de crédit, probablement une
+   confusion de page sur le site EBA). Ce que l'Annexe 2 a permis de corriger concrètement : (a)
+   les codes officiels `eba_CT:xNNN` du champ "type d'entité financière", désormais utilisés dans
+   B_01.01/B_01.02 (`ENTITY_TYPE_TO_EBA_CODE` dans `dora_roi.py`) ; (b) la colonne `c0020` de
+   B_06.01 ("Type of licenced activity"), omise jusqu'ici, maintenant présente (NOT_COLLECTED,
+   faute de donnée CUz au niveau fonction). Le besoin initial — l'Annexe I elle-même ou le
+   "Reporting technical package" annoté, pour les 13 autres templates — reste entier.
 2. **Récupérer et installer le paquet de taxonomie XBRL v2.0**
    (`taxo_package_4.0_errata5.zip`, lien sur la page EBA « Preparations for reporting of DORA
    registers of information ») et un processeur capable de la charger (ex. **Arelle**, outil open
@@ -353,7 +365,7 @@ moi-même. Pour chacune, voici comment Lara peut la lever :
 
 | Critère | Statut |
 |---|---|
-| Export comparé champ par champ aux templates officiels et au DPM | ✅ Les 15 templates niveau entité sont identifiés et comparés (§1) ; le détail complet des champs officiels (codes `cNNNN` exacts) n'est confirmé que pour B_05.01/B_06.01 — pour les 13 autres, le mappage sémantique est fait mais les codes de colonnes restent à vérifier contre les gabarits Excel annotés (§5, point 1) |
+| Export comparé champ par champ aux templates officiels et au DPM | ✅ Les 15 templates niveau entité sont identifiés et comparés (§1) ; le détail complet des champs officiels (codes `cNNNN` exacts) n'est confirmé que pour B_05.01/B_06.01 — pour les 13 autres, le mappage sémantique est fait mais les codes de colonnes restent à vérifier contre les gabarits Excel annotés (§5, point 1). DEC-019 : les codes de la liste déroulante "type d'entité" (`eba_CT:xNNN`) et la colonne `c0020` de B_06.01 ont été confirmés via l'Annexe 2 de l'ITS et corrigés |
 | Export restructuré pour le format officiel (ou scope réduit motivé) | ✅ Restructuré en 15 tables distinctes (une par template), avec distinction explicite `#NOT_APPLICABLE` (structure réelle d'AcmeCorp) vs `#NOT_COLLECTED` (donnée réglementaire non alimentée) — DEC-018 supersède le scope réduit de DEC-017 |
 | Export passé avec succès dans les règles de validation publiques ESA | ❌ Non fait — nécessite le moteur de validation DPM réel et/ou un processeur XBRL (§5.2/5.4), absents de ce sandbox. Seule une validation **structurelle** interne (codes de colonnes, non-fabrication de clés, cohérence des types, 15/15 templates présents) est faite ici (`test_dora_roi.py`, `test_dora_roi_export.py`) |
 | Retour client/consultant DORA obtenu — ou noté comme non obtenu et pourquoi | ❌ Non obtenu — action humaine requise, voir §5 point 5 (inchangé, Lara a explicitement demandé de laisser ce point de côté pour l'instant) |
