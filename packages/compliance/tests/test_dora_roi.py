@@ -5,7 +5,7 @@ colonnes réels DEC-020).
 Portée : valider la structure de l'extrait (codes/noms de colonnes officiels confirmés contre le
 gabarit annoté EBA, marquage explicite NOT_COLLECTED vs NOT_APPLICABLE, non-fabrication
 d'identifiants et de valeurs d'énumération réglementaires), pas une conformité DPM/XBRL réelle
-(hors de portée de ce sandbox, cf. docs/dora-roi-format-gap-analysis.md §5)."""
+(hors de portée de ce sandbox, cf. le gap analysis DORA RoI §5, doc_dev --- hors dépôt)."""
 
 import zipfile
 from io import BytesIO

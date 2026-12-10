@@ -43,8 +43,8 @@ logger = logging.getLogger(__name__)
 NodeResolver = Callable[[str], str | None]
 
 # Colonnes attendues du CSV (toutes optionnelles sauf les 3 premières) --- chacune correspond
-# à un champ du Data Point Model officiel B_02.01/B_02.02, mappage documenté dans
-# docs/dora-roi-format-gap-analysis.md. Une colonne absente du CSV pour une ligne donnée est
+# à un champ du Data Point Model officiel B_02.01/B_02.02, mappage documenté dans le gap
+# analysis DORA RoI (doc_dev, hors dépôt). Une colonne absente du CSV pour une ligne donnée est
 # exportée comme #NOT_COLLECTED (packages/compliance/dora_roi.py), jamais fabriquée.
 CONTRACT_CSV_FIELDS = [
     "contract_reference_number",

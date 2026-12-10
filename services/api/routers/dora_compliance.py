@@ -13,8 +13,8 @@ DEC-008), export réglementaire.
       pour ce qu'il ne faut pas en déduire.
   GET /api/v1/tenants/{tenant_id}/compliance/dora/export/roi         → extrait visant un scope
       complet pour la structure réelle d'AcmeCorp, au format officiel ESA (P2.17, DEC-018,
-      docs/dora-roi-format-gap-analysis.md). PAS un remplacement du CSV ci-dessus : un artefact
-      différent (zip de 15 tables), toujours pas un paquet xBRL-CSV soumissible.
+      gap analysis dans doc_dev --- hors dépôt). PAS un remplacement du CSV ci-dessus : un
+      artefact différent (zip de 15 tables), toujours pas un paquet xBRL-CSV soumissible.
 
 Mise à jour (DEC-011/012) : l'instance ServiceNow a été recréée et le mapping cmdb_rel_ci est
 écrit (packages/connectors/servicenow/mapper.py::map_relationship) --- vérifié en conditions
@@ -28,8 +28,8 @@ a été effectivement synchronisé ou saisi, hors périmètre de ce fichier.
 Mise à jour (P2.17, DEC-017) : /export/esa n'a *jamais* été un export conforme au format officiel
 ESA/EBA du Register of Information (ITS, règlement CELEX:32024R2956) --- seulement un CSV métier
 dont le nom historique (hérité de P1.15) prête à confusion. Corrigé ici dans la docstring et la
-réponse ; le format réellement conforme (partiel) est /export/roi, cf.
-docs/dora-roi-format-gap-analysis.md.
+réponse ; le format réellement conforme (partiel) est /export/roi, cf. le gap analysis DORA RoI
+(doc_dev, hors dépôt).
 """
 
 import json
@@ -265,8 +265,8 @@ async def export_esa_format(tenant_id: str, _: TokenData = Depends(require_role(
     ATTENTION (P2.17, DEC-017) : malgré son chemin historique "/export/esa", ce CSV n'est PAS
     conforme au format officiel ESA/EBA du Register of Information (ITS, CELEX:32024R2956) ---
     ce n'est qu'un CSV plat lisible par un humain. Voir /export/roi pour un extrait réellement
-    aligné sur le Data Point Model officiel (partiel), et
-    docs/dora-roi-format-gap-analysis.md pour le détail des écarts."""
+    aligné sur le Data Point Model officiel (partiel), et le gap analysis DORA RoI (doc_dev,
+    hors dépôt) pour le détail des écarts."""
     rows = await run_in_threadpool(_ict_rows, tenant_id)
     return StreamingResponse(
         iter([_ict_csv(rows)]),
@@ -284,9 +284,9 @@ async def export_roi_format(tenant_id: str, _: TokenData = Depends(require_role(
     raison explicite (#NOT_APPLICABLE pour une structure réellement sans objet, #NOT_COLLECTED
     pour un champ officiel qu'aucune source CUz n'alimente).
 
-    PAS un paquet xBRL-CSV soumissible : voir docs/dora-roi-format-gap-analysis.md pour ce qu'il
-    reste à faire (taxonomie réelle, LEI réellement enregistrés, validation DPM, retour client)
-    et DEC-018 (DECISIONS.md) pour la décision de scope."""
+    PAS un paquet xBRL-CSV soumissible : voir le gap analysis DORA RoI (doc_dev, hors dépôt) pour
+    ce qu'il reste à faire (taxonomie réelle, LEI réellement enregistrés, validation DPM, retour
+    client) et DEC-018 (DECISIONS.md) pour la décision de scope."""
     zip_bytes = await run_in_threadpool(_build_roi_zip_bytes, tenant_id)
     return Response(
         content=zip_bytes,

@@ -5,8 +5,8 @@ configuration d'entité, aucune base réelle.
 
 Portée des tests : structure de l'extrait servi par l'API (auth, scope tenant, zip bien formé
 avec les 15 templates officiels, en-têtes officiels pour B_05.01/B_06.01, non-fabrication
-d'identifiants réglementaires). La conformité DPM/XBRL réelle n'est pas testée ici --- voir
-docs/dora-roi-format-gap-analysis.md pour pourquoi."""
+d'identifiants réglementaires). La conformité DPM/XBRL réelle n'est pas testée ici --- voir le
+gap analysis DORA RoI (doc_dev, hors dépôt) pour pourquoi."""
 
 import zipfile
 from io import BytesIO

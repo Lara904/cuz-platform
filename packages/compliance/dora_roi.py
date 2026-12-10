@@ -3,8 +3,9 @@
 réelle d'AcmeCorp (P2.17, DEC-018 --- décision explicite de Lara de construire le modèle de
 données manquant plutôt que de garder un scope réduit, cf. DEC-017).
 
-Contexte complet, sources officielles et justification détaillée de chaque écart restant dans
-docs/dora-roi-format-gap-analysis.md --- à lire avant de modifier ce fichier.
+Contexte complet, sources officielles et justification détaillée de chaque écart restant : voir
+le gap analysis DORA RoI (doc_dev, hors dépôt git --- Project Claude "Model SI Cyber") --- à lire
+avant de modifier ce fichier.
 
 Ce que ce module fait et ne fait PAS (important --- cf. "si on dit qu'on couvre un scope
 complet il se doit d'être complet") :
@@ -790,7 +791,7 @@ Ce zip contient un fichier CSV par template officiel niveau entite de l'Annexe I
 B_01.01 a B_99.01). Un fichier VIDE signifie l'un des deux :
   - le template est NOT_APPLICABLE a la structure reelle d'AcmeCorp (pas de groupe, pas de
     succursale, aucun code personnalise utilise) -- resultat officiellement legitime, pas un gap ;
-  - voir docs/dora-roi-format-gap-analysis.md pour la liste exacte, template par template.
+  - voir le gap analysis DORA RoI (doc_dev, hors depot) pour la liste exacte, template par template.
 
 Toute case marquee #NOT_COLLECTED correspond a un champ officiel du Data Point Model qu'aucun
 connecteur ou fichier de configuration CUz n'alimente aujourd'hui -- ce n'est pas une case vide
@@ -809,8 +810,8 @@ CUz vers les echelles reglementaires officielles, qui restent #NOT_COLLECTED).
 Aucun LEI de ce zip n'est enregistre aupres d'un LOU GLEIF reel (voir
 tests/fixtures/acmecorp_roi_entity.json / acmecorp_third_party_lei.csv).
 
-Voir docs/dora-roi-format-gap-analysis.md (dans le depot cuz-platform) pour la liste complete
-des ecarts avec le format officiel, et ce qu'il reste a faire pour produire un vrai registre
+Voir le gap analysis DORA RoI (doc_dev, hors depot cuz-platform) pour la liste complete des
+ecarts avec le format officiel, et ce qu'il reste a faire pour produire un vrai registre
 soumissible.
 
 Ce fichier n'a pas ete valide contre les regles de validation DPM/taxonomie officielles de
