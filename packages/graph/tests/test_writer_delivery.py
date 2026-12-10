@@ -18,6 +18,10 @@ def _writer(delivery_errors: int = 0) -> GraphWriter:
     w.producer = MagicMock()
     w.producer.flush.return_value = delivery_errors  # 0 = confirmé
     w.consumer = MagicMock()
+    # object.__new__() contourne __init__ (pas de vraie connexion Neo4j/Kafka dans ce test
+    # unitaire) -- donc cet attribut posé par __init__ (P2.16, _on_mutation_delivery) doit être
+    # initialisé ici à la main, sinon AttributeError dès que run() le lit.
+    w.mutation_delivery_failures = 0
     msg = MagicMock()
     msg.error.return_value = None
     msg.value.return_value = b'{"poison": true}'
