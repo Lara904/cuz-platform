@@ -137,7 +137,7 @@ def load_resources(path: Path) -> list[dict[str, Any]]:
 def compute_drift(iac_names: set[str], real_names: set[str]) -> dict[str, Any]:
     """Drift entre ressources gérées par Terraform et ressources réelles observées.
 
-    Les ensembles contiennent des clés typées « TYPE:nom » (ex: « STORAGE:acmecorp-archive »,
+    Les ensembles contiennent des clés typées « TYPE:nom » (ex: « STORAGE:acmecorp-cold-backups »,
     « DEPLOYMENT:production/backend »), pour que buckets et Deployments ne se confondent pas.
 
     - resources_not_in_iac : réelles sans équivalent IaC (drift « non géré »)

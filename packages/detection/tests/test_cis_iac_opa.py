@@ -140,7 +140,10 @@ def test_opa_iam_policy_on_live_graph(live_findings):
 
 
 def test_iac_drift_detects_archive_bucket(live_findings):
+    # DEC-021 : la ressource de drift fictive n'est plus "acmecorp-archive" -- ce nom est
+    # depuis P2.16 un vrai bucket MinIO réellement présent (retention_years posé via `mc tag
+    # set`, cf. docs/known-limits.md), donc impropre à simuler une suppression hors IaC.
     names = {
         n for f in live_findings if f.rule_id == "IAC-DRIFT-001" for n in f.affected_node_names
     }
-    assert "acmecorp-archive" in names
+    assert "acmecorp-cold-backups" in names

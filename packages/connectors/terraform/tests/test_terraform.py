@@ -20,7 +20,7 @@ def _state(tmp_path: Path, resources: list[dict]) -> Path:
 
 
 def test_pull_full_returns_one_event_per_instance():
-    # 3 ressources P0 (frontend/backend/acmecorp-archive) + 4 fixtures P2.10 bis (DEC-004)
+    # 3 ressources P0 (frontend/backend/acmecorp-cold-backups) + 4 fixtures P2.10 bis (DEC-004)
     # (rôle inutilisé, règle SSH ouverte, certificat expiré, rôle admin permanent CIS-011)
     conn = TerraformConnector(TENANT, {"path": DEFAULT_TFSTATE})
     events = asyncio.run(conn.pull_full())
@@ -31,12 +31,12 @@ def test_pull_full_returns_one_event_per_instance():
 def test_mapper_bucket_node_has_scores_and_iac_tag():
     res = {
         "type": "minio_bucket",
-        "name": "acmecorp-archive",
-        "attributes": {"bucket": "acmecorp-archive"},
+        "name": "acmecorp-cold-backups",
+        "attributes": {"bucket": "acmecorp-cold-backups"},
     }
     node = TerraformMapper(TENANT).map_resource(res)
     assert node.node_type == NodeType.STORAGE
-    assert node.name == "acmecorp-archive"
+    assert node.name == "acmecorp-cold-backups"
     assert node.tags["iac_managed"] == "true"
     assert node.confidence_score >= 0.7  # sous 0.7 → quarantaine
     assert 0.0 <= node.freshness_score <= 1.0
@@ -72,7 +72,7 @@ def test_normalizer_produces_terraform_storage_node():
     ][0]
     results = Normalizer().normalize(raw)
     assert len(results) == 1
-    assert results[0].node.id == "terraform:minio_bucket.acmecorp-archive"
+    assert results[0].node.id == "terraform:minio_bucket.acmecorp-cold-backups"
 
 
 def test_test_connection_fails_on_missing_file(tmp_path):
@@ -90,12 +90,16 @@ def test_test_connection_ok_on_fixture():
 from packages.connectors.terraform.mapper import compute_drift  # noqa: E402
 
 
-def test_compute_drift_detects_acmecorp_archive():
-    """AC.6 : acmecorp-archive est déclaré en IaC mais absent du réel."""
-    iac = {"acmecorp-data", "acmecorp-logs", "acmecorp-public", "acmecorp-archive"}
+def test_compute_drift_detects_decommissioned_bucket():
+    """AC.6 : acmecorp-cold-backups est déclaré en IaC mais absent du réel.
+
+    DEC-021 : renommé depuis "acmecorp-archive" -- ce nom-là est, depuis P2.16, un vrai
+    bucket MinIO réellement présent (retention_years posé via `mc tag set`), donc impropre
+    à simuler une suppression hors IaC."""
+    iac = {"acmecorp-data", "acmecorp-logs", "acmecorp-public", "acmecorp-cold-backups"}
     real = {"acmecorp-data", "acmecorp-logs", "acmecorp-public"}
     drift = compute_drift(iac, real)
-    assert drift["resources_in_iac_but_missing_real"] == ["acmecorp-archive"]
+    assert drift["resources_in_iac_but_missing_real"] == ["acmecorp-cold-backups"]
     assert drift["drift_count"] == 0
 
 

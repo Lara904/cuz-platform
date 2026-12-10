@@ -14,12 +14,15 @@ resources = [
         "provider": "kubernetes",
         "instances": [{"attributes": {"namespace": "production"}}],
     },
-    # Ressource NON présente dans k3d → drift volontaire
+    # Ressource NON présente dans k3d → drift volontaire. Nom distinct de "acmecorp-archive"
+    # (celui-là est un vrai bucket MinIO créé pour de vrai en P2.16, tag retention_years posé
+    # via `mc tag set` -- cf. docs/known-limits.md -- donc impropre à simuler un drift : voir
+    # DEC-021, qui documente la collision de noms découverte en vérifiant P2.17/Phase 2).
     {
         "type": "minio_bucket",
-        "name": "acmecorp-archive",
+        "name": "acmecorp-cold-backups",
         "provider": "minio",
-        "instances": [{"attributes": {"bucket": "acmecorp-archive"}}],
+        "instances": [{"attributes": {"bucket": "acmecorp-cold-backups"}}],
     },
     # P2.10 bis (DEC-004) : fixtures fictives, 3 types Tier 1 sans équivalent réel sur AcmeCorp
     # (100% local, sans AWS ni Azure réels). Aucune ressource cloud créée, zéro coût.

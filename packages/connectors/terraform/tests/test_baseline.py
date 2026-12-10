@@ -28,7 +28,7 @@ def test_frontend_and_backend_are_not_false_positives():
         [
             _iac("CONTAINER", "backend"),
             _iac("CONTAINER", "frontend"),
-            _iac("STORAGE", "acmecorp-archive"),
+            _iac("STORAGE", "acmecorp-cold-backups"),
         ],
         [
             _real("CONTAINER", "backend-655845b697-8sqbw", owner="backend"),
@@ -39,7 +39,7 @@ def test_frontend_and_backend_are_not_false_positives():
     drift = compute_drift(iac, real)
     assert "DEPLOYMENT:production/backend" not in drift["resources_in_iac_but_missing_real"]
     assert "DEPLOYMENT:production/frontend" not in drift["resources_in_iac_but_missing_real"]
-    assert drift["resources_in_iac_but_missing_real"] == ["STORAGE:acmecorp-archive"]
+    assert drift["resources_in_iac_but_missing_real"] == ["STORAGE:acmecorp-cold-backups"]
 
 
 def test_stale_pods_do_not_count_as_real_deployment():

@@ -15,7 +15,7 @@
     "STORAGE:acmecorp-public"
   ],
   "resources_in_iac_but_missing_real": [
-    "STORAGE:acmecorp-archive"
+    "STORAGE:acmecorp-cold-backups"
   ],
   "tenant": "acmecorp",
   "scope": [
