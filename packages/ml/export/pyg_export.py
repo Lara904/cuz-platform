@@ -21,7 +21,7 @@ import logging
 import time
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, cast
 
 import torch
@@ -56,13 +56,39 @@ RETURN r.id AS id, r.edge_type AS edge_type, r.source_id AS source_id, r.target_
 """
 
 
-def _parse_iso_datetime(value: str | None) -> datetime | None:
-    """CuzNode/CuzEdge exigent un datetime (pas une chaîne) pour created_at/last_seen ;
-    Neo4j les restitue en ISO 8601. Utilitaire local à P3.1 -- P3.2 pourra le
-    déplacer dans un module `features` partagé s'il en a lui aussi besoin."""
+def _parse_iso_datetime(value: Any) -> datetime | None:
+    """CuzNode/CuzEdge exigent un datetime (pas une chaîne) pour created_at/last_seen.
+
+    ÉCART CONSTATÉ (P3.3, run réel sur tenant acmecorp, 2026-12-17) : l'hypothèse
+    d'origine de ce module ("Neo4j les restitue en ISO 8601") est fausse pour au
+    moins une partie des nœuds réels -- Neo4j restitue certaines propriétés
+    created_at/updated_at/last_seen comme un type temporel natif (neo4j.time.DateTime),
+    pas une chaîne, ce qui faisait planter fromisoformat() avec
+    `TypeError: argument must be str`. Cause racine non élucidée (tous les chemins
+    d'écriture connus -- packages/graph/writer.py -- utilisent bien .isoformat(), donc
+    une chaîne ; un chemin d'écriture ou une migration plus ancienne a dû stocker une
+    vraie valeur temporelle Cypher à un moment donné). Plutôt que de deviner ce chemin,
+    cette fonction accepte maintenant les deux représentations possibles et échoue
+    explicitement (jamais silencieusement) sur un troisième type inattendu."""
     if value is None:
         return None
-    return datetime.fromisoformat(value)
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, str):
+        return datetime.fromisoformat(value)
+    to_native = getattr(value, "to_native", None)
+    if callable(to_native):
+        native = to_native()
+        if isinstance(native, datetime):
+            return native
+        # neo4j.time.Date : pas de composante horaire, mais created_at/last_seen
+        # exigent un datetime -- minuit UTC plutôt qu'une perte de la valeur.
+        return datetime(native.year, native.month, native.day, tzinfo=UTC)
+    raise TypeError(
+        "created_at/updated_at/last_seen Neo4j : type inattendu "
+        f"{type(value)!r} (ni chaîne ISO 8601, ni type temporel natif Neo4j "
+        "convertible via to_native())."
+    )
 
 
 def _load_json_dict(value: str | None) -> dict[str, Any]:

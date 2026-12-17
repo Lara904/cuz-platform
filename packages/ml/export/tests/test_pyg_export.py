@@ -168,6 +168,91 @@ def test_fetch_nodes_parses_rows_from_mocked_session():
     session.run.assert_called_once()
 
 
+def test_fetch_nodes_accepts_native_neo4j_temporal_type_for_created_at():
+    """Écart réel constaté sur le tenant acmecorp (P3.3, 2026-12-17) : Neo4j peut
+    restituer created_at/updated_at/last_seen comme neo4j.time.DateTime (type
+    temporel natif, pas une chaîne ISO) -- fromisoformat() plantait dessus
+    (TypeError: argument must be str)."""
+    import neo4j.time as neo4j_time
+
+    native_dt = neo4j_time.DateTime(2026, 1, 1, 12, 0, 0)
+    row = {
+        "id": "node-1",
+        "node_type": "SERVER",
+        "name": "web-01",
+        "external_id": "ext-1",
+        "confidence_score": 0.95,
+        "freshness_score": 0.8,
+        "sources": ["terraform"],
+        "created_at": native_dt,
+        "updated_at": native_dt,
+        "last_seen": native_dt,
+        "attributes": json.dumps({}),
+        "tags": json.dumps({}),
+    }
+    session = MagicMock()
+    session.run.return_value.data.return_value = [row]
+
+    nodes = fetch_nodes(session, TENANT)
+
+    assert len(nodes) == 1
+    assert nodes[0].created_at == native_dt.to_native()
+
+
+def test_fetch_nodes_accepts_native_neo4j_date_without_time_component():
+    import neo4j.time as neo4j_time
+
+    native_date = neo4j_time.Date(2026, 1, 1)
+    row = {
+        "id": "node-1",
+        "node_type": "SERVER",
+        "name": "web-01",
+        "external_id": "ext-1",
+        "confidence_score": 0.95,
+        "freshness_score": 0.8,
+        "sources": ["terraform"],
+        "created_at": native_date,
+        "updated_at": native_date,
+        "last_seen": native_date,
+        "attributes": json.dumps({}),
+        "tags": json.dumps({}),
+    }
+    session = MagicMock()
+    session.run.return_value.data.return_value = [row]
+
+    nodes = fetch_nodes(session, TENANT)
+
+    assert nodes[0].created_at.date() == native_date.to_native()
+
+
+def test_fetch_nodes_raises_clearly_on_genuinely_unexpected_temporal_type():
+    """Jamais de valeur fabriquée en silence : un type vraiment inattendu (ni
+    chaîne, ni datetime, ni objet convertible via to_native()) doit lever, pas
+    être avalé."""
+    row = {
+        "id": "node-1",
+        "node_type": "SERVER",
+        "name": "web-01",
+        "external_id": "ext-1",
+        "confidence_score": 0.95,
+        "freshness_score": 0.8,
+        "sources": ["terraform"],
+        "created_at": 12345,
+        "updated_at": None,
+        "last_seen": None,
+        "attributes": json.dumps({}),
+        "tags": json.dumps({}),
+    }
+    session = MagicMock()
+    session.run.return_value.data.return_value = [row]
+
+    try:
+        fetch_nodes(session, TENANT)
+        raise AssertionError("devait lever TypeError")
+    except TypeError as e:
+        assert "int" in str(e)
+
+
 def test_fetch_edges_parses_rows_from_mocked_session():
     now = datetime.now(UTC).isoformat()
     row = {
