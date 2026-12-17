@@ -23,7 +23,7 @@ def _node(**overrides: object) -> CuzNode:
 
 def test_vector_has_fixed_dimension() -> None:
     vec = build_universal_numeric_features(_node())
-    assert len(vec) == len(NUMERIC_FEATURE_NAMES) == 7
+    assert len(vec) == len(NUMERIC_FEATURE_NAMES) == 9
 
 
 def test_confidence_and_freshness_passed_through() -> None:
@@ -95,3 +95,37 @@ def test_never_returns_nan_or_negative_age() -> None:
     vec = build_universal_numeric_features(_node(created_at=future_created), as_of=now)
     assert vec[6] >= 0.0
     assert all(v == v for v in vec)  # v == v est False pour NaN
+
+
+def test_criticality_raw_unknown_or_absent_never_fabricated() -> None:
+    vec = build_universal_numeric_features(_node(attributes={}))
+    assert vec[7] == 0.0
+    assert vec[8] == 0.0
+
+    vec_unrecognized = build_universal_numeric_features(
+        _node(attributes={"criticality_raw": "not-a-real-value"})
+    )
+    assert vec_unrecognized[7] == 0.0
+    assert vec_unrecognized[8] == 0.0
+
+
+def test_criticality_raw_known_and_normalized_for_each_recognized_value() -> None:
+    """Même vocabulaire que SERVICENOW_BUSINESS_CRITICALITY_MAP
+    (packages/connectors/servicenow/mapper.py) : critical=4, high=3, medium=2, low=1."""
+    expected = {"critical": 1.0, "high": 0.75, "medium": 0.5, "low": 0.25}
+    for raw_value, expected_norm in expected.items():
+        vec = build_universal_numeric_features(_node(attributes={"criticality_raw": raw_value}))
+        assert vec[7] == 1.0
+        assert vec[8] == expected_norm
+
+
+def test_criticality_raw_never_confused_with_dict_convention() -> None:
+    """La feature DICT (index 4) et la feature criticality_raw (index 8) sont
+    indépendantes -- poser l'une ne doit jamais faire bouger l'autre."""
+    vec = build_universal_numeric_features(_node(attributes={"criticality_raw": "critical"}))
+    assert vec[4] == 0.0  # criticality_max_norm (DICT) : rien n'est inventé ici
+    assert vec[8] == 1.0  # criticality_raw_norm : bien renseigné
+
+    vec_dict = build_universal_numeric_features(_node(attributes={"criticality": {"D": 4}}))
+    assert vec_dict[4] == 1.0
+    assert vec_dict[8] == 0.0  # criticality_raw_norm : rien n'est inventé ici

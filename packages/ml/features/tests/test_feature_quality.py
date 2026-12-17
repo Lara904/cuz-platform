@@ -37,9 +37,9 @@ SEVEN_PRINCIPAL_NODE_TYPES = [
 
 _SAMPLE_ATTRIBUTE_VARIANTS: list[dict[str, object]] = [
     {},
-    {"is_admin": True},
+    {"is_admin": True, "criticality_raw": "critical"},
     {"owner": "platform-team"},
-    {"has_mfa": False, "account_enabled": True},
+    {"has_mfa": False, "account_enabled": True, "criticality_raw": "low"},
 ]
 
 _SAMPLE_NAMES = [
@@ -97,10 +97,11 @@ def test_seven_principal_node_types_each_produce_a_distinct_text_card() -> None:
         assert len(cards_for_type) >= 1, f"{node_type}: aucune carte produite"
 
 
-def test_full_391_dim_feature_matrix_has_no_constant_column_across_seven_types() -> None:
+def test_full_393_dim_feature_matrix_has_no_constant_column_across_seven_types() -> None:
     """Le test central du critère de sortie : calcule de vrais embeddings
     (sentence-transformers, pas un mock) pour les 7 types, assemble la matrice
-    391-dim complète, et vérifie l'absence de feature constante.
+    393-dim complète (384 embedding + 9 numérique, depuis DEC-037), et vérifie
+    l'absence de feature constante.
 
     Nuance constatée en écrivant ce test (documentée en DEC, pas corrigée en
     silence) : all-MiniLM-L6-v2 produit, pour un petit échantillon de phrases
@@ -110,7 +111,7 @@ def test_full_391_dim_feature_matrix_has_no_constant_column_across_seven_types()
     s'arrondit à 0.0 en float32. C'est une caractéristique connue du modèle
     pré-entraîné, pas un défaut du pipeline de feature engineering : le test
     tolère donc une poignée de colonnes quasi-mortes sur les 384 dims
-    d'embedding (<5%), mais exige un ZÉRO constante sur les 7 dims numériques
+    d'embedding (<5%), mais exige un ZÉRO constante sur les 9 dims numériques
     universelles, qui sont entièrement sous notre contrôle."""
     nodes = _varied_sample()
     texts = [build_node_text_card(n) for n in nodes]
