@@ -34,3 +34,7 @@ cryptography>=42.0
 torch==2.15.0
 torch_geometric>=2.8
 networkx>=3.0
+# Feature engineering GNN (P3.2, packages/ml/features/) : embeddings texte des
+# nœuds. Télécharge le modèle all-MiniLM-L6-v2 (~90 Mo) depuis HuggingFace Hub
+# au premier appel, puis mis en cache localement (~/.cache/huggingface).
+sentence-transformers>=3.0
