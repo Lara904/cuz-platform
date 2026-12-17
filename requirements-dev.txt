@@ -45,3 +45,7 @@ sentence-transformers>=3.0
 # précompilée publiée pour cette version de torch, cf. docstring de
 # train_dominant.py et DEC-039 dans decision.md).
 pygod>=1.1.0
+# Évaluation AUC-ROC contre les findings réels (P3.3, packages/ml/anomaly/evaluate.py) --
+# déjà tiré transitivement par pygod, mais importé directement ici (roc_auc_score) donc
+# épinglé explicitement.
+scikit-learn>=1.5

@@ -51,6 +51,7 @@ import torch
 from pygod.nn.dominant import DOMINANTBase
 from pygod.nn.functional import double_recon_loss
 from torch_geometric.data import Data
+from torch_geometric.utils import to_dense_adj
 
 DEFAULT_HID_DIM = 64
 DEFAULT_NUM_LAYERS = 4
@@ -125,7 +126,22 @@ def train_dominant(
     device = torch.device(f"cuda:{resolved_gpu}" if resolved_gpu >= 0 else "cpu")
 
     data = data.clone().to(device)
-    DOMINANTBase.process_graph(data)  # pose data.s (adjacence dense N*N)
+    if data.edge_index is None:
+        # BUG TROUVÉ EN TESTANT (pas une supposition) : un graphe homogène avec des
+        # nœuds mais ZÉRO arête (aucun type d'arête jamais assigné lors du
+        # to_homogeneous() de P3.1 -- cas réel, pas qu'un artefact de test : un
+        # tenant avec des nœuds isolés produit exactement ça) laisse data.edge_index
+        # à None plutôt qu'un tenseur vide. Jamais corrigé en silence dans
+        # packages/ml/export/pyg_export.py (P3.1, périmètre figé) : contourné ici,
+        # localement, par un tenseur vide explicite -- sémantiquement correct (0 arête).
+        data.edge_index = torch.empty(2, 0, dtype=torch.long, device=device)
+    # N'appelle PAS DOMINANTBase.process_graph(data) directement : to_dense_adj(edge_index)
+    # SANS max_num_nodes déduit sa taille du plus grand indice référencé par une arête, et
+    # retourne une matrice (0,0) -- pas (N,N) de zéros -- dès que edge_index est vide (bug
+    # trouvé par le même test que ci-dessus, pas supposé). max_num_nodes=data.x.shape[0]
+    # est l'équivalent exact de process_graph() dans le cas normal, mais correct aussi
+    # sur un graphe sans arête.
+    data.s = to_dense_adj(data.edge_index, max_num_nodes=data.x.shape[0])[0]
 
     model = DOMINANTBase(
         in_dim=data.x.shape[1], hid_dim=hid_dim, num_layers=num_layers, dropout=dropout

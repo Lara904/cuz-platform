@@ -37,6 +37,16 @@ def test_recommended_max_nodes_formula_and_monotonicity() -> None:
     ) < recommended_max_nodes_for_dense_adjacency(4.0)
 
 
+def test_no_edges_does_not_crash() -> None:
+    """Bug trouvé en testant train_on_tenant.py : un graphe avec des nœuds mais
+    zéro arête laisse data.edge_index à None (jamais un tenseur vide) côté
+    to_homogeneous() -- doit être géré, pas planter."""
+    data = Data(x=torch.randn(20, 8), edge_index=None)
+    result = train_dominant(data, hid_dim=4, num_layers=2, epochs=2, gpu_index=-1)
+    assert result.anomaly_scores.shape == (20,)
+    assert not torch.isnan(result.anomaly_scores).any()
+
+
 def test_raises_on_empty_graph() -> None:
     empty = Data(x=torch.zeros(0, 8), edge_index=torch.zeros(2, 0, dtype=torch.long))
     with pytest.raises(ValueError):
