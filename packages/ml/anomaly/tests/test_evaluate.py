@@ -1,19 +1,20 @@
 import numpy as np
 import pytest
 
-from packages.detection.models import Finding
+from packages.detection.models import Finding, Severity
 from packages.ml.anomaly.evaluate import (
     MIN_POSITIVE_EXAMPLES,
     compute_auc_roc,
+    findings_count_by_severity,
     node_ids_with_known_findings,
 )
 
 
-def _finding(affected_nodes: list[str]) -> Finding:
+def _finding(affected_nodes: list[str], severity: Severity = "HIGH") -> Finding:
     return Finding(
         tenant_id="acmecorp",
         rule_id="TEST-RULE",
-        severity="HIGH",
+        severity=severity,
         title="test",
         description="test",
         affected_nodes=affected_nodes,
@@ -29,6 +30,49 @@ def test_node_ids_with_known_findings_unions_affected_nodes() -> None:
 
 def test_node_ids_with_known_findings_empty_list() -> None:
     assert node_ids_with_known_findings([]) == set()
+
+
+def test_min_severity_filters_out_lower_severity_findings() -> None:
+    findings = [
+        _finding(["n1"], severity="INFO"),
+        _finding(["n2"], severity="LOW"),
+        _finding(["n3"], severity="MEDIUM"),
+        _finding(["n4"], severity="HIGH"),
+        _finding(["n5"], severity="CRITICAL"),
+    ]
+    assert node_ids_with_known_findings(findings, min_severity="HIGH") == {"n4", "n5"}
+    assert node_ids_with_known_findings(findings, min_severity="CRITICAL") == {"n5"}
+    assert node_ids_with_known_findings(findings, min_severity="INFO") == {
+        "n1",
+        "n2",
+        "n3",
+        "n4",
+        "n5",
+    }
+
+
+def test_min_severity_none_keeps_historical_unfiltered_behavior() -> None:
+    findings = [_finding(["n1"], severity="INFO"), _finding(["n2"], severity="CRITICAL")]
+    assert node_ids_with_known_findings(findings) == {"n1", "n2"}
+    assert node_ids_with_known_findings(findings, min_severity=None) == {"n1", "n2"}
+
+
+def test_a_node_with_both_a_low_and_a_high_finding_counts_once_filtered() -> None:
+    """Un même nœud peut avoir plusieurs findings de sévérités différentes --
+    il reste "positif" dès qu'au moins un finding atteint le seuil."""
+    findings = [_finding(["n1"], severity="LOW"), _finding(["n1"], severity="CRITICAL")]
+    assert node_ids_with_known_findings(findings, min_severity="CRITICAL") == {"n1"}
+    assert node_ids_with_known_findings(findings, min_severity="HIGH") == {"n1"}
+
+
+def test_findings_count_by_severity() -> None:
+    findings = [
+        _finding(["n1"], severity="HIGH"),
+        _finding(["n2"], severity="HIGH"),
+        _finding(["n3"], severity="LOW"),
+    ]
+    assert findings_count_by_severity(findings) == {"HIGH": 2, "LOW": 1}
+    assert findings_count_by_severity([]) == {}
 
 
 def test_raises_on_mismatched_lengths() -> None:

@@ -16,7 +16,7 @@ from dataclasses import dataclass
 import numpy as np
 from sklearn.metrics import roc_auc_score
 
-from packages.detection.models import Finding
+from packages.detection.models import Finding, Severity
 
 # En dessous de ce nombre d'exemples positifs, un AUC-ROC n'a aucune
 # signification statistique (cf. docstring du plan : "proxy de validation" --
@@ -24,6 +24,16 @@ from packages.detection.models import Finding
 # arbitraire caché : avec moins de 10 positifs, l'intervalle de confiance
 # d'un AUC-ROC est si large que le nombre ne veut rien dire.
 MIN_POSITIVE_EXAMPLES = 10
+
+# Ordre croissant de gravité -- utilisé uniquement pour le filtre min_severity
+# ci-dessous, jamais pour transformer la sévérité en score numérique ailleurs.
+_SEVERITY_ORDER: dict[Severity, int] = {
+    "INFO": 0,
+    "LOW": 1,
+    "MEDIUM": 2,
+    "HIGH": 3,
+    "CRITICAL": 4,
+}
 
 
 @dataclass
@@ -33,12 +43,36 @@ class AucRocResult:
     num_total: int
 
 
-def node_ids_with_known_findings(findings: list[Finding]) -> set[str]:
-    """Union de tous les affected_nodes (node.id) des findings fournis --
-    jamais une déduction indirecte, seulement ce que DetectionRunner a
-    effectivement rapporté."""
-    ids: set[str] = set()
+def findings_count_by_severity(findings: list[Finding]) -> dict[str, int]:
+    """Répartition des findings par sévérité -- purement informatif, pour
+    choisir un min_severity éclairé plutôt qu'au hasard (ex: constater que
+    tel tenant a 300 LOW/INFO et seulement 12 HIGH avant de filtrer)."""
+    counts: dict[str, int] = {}
     for finding in findings:
+        counts[finding.severity] = counts.get(finding.severity, 0) + 1
+    return counts
+
+
+def node_ids_with_known_findings(
+    findings: list[Finding], *, min_severity: Severity | None = None
+) -> set[str]:
+    """Union des affected_nodes (node.id) des findings fournis -- jamais une
+    déduction indirecte, seulement ce que DetectionRunner a effectivement
+    rapporté.
+
+    min_severity (optionnel) : ne retient que les findings de cette sévérité
+    ou plus grave. Motivation (P3.3, constat réel sur acmecorp le 2026-12-17) :
+    sans filtre, 209/347 nœuds réels (60%) ont au moins un finding connu --
+    un taux de positifs trop élevé pour qu'une détection d'anomalies
+    structurelles (conçue pour repérer une minorité de nœuds déviants) puisse
+    s'aligner dessus. Restreindre aux findings HIGH/CRITICAL rapproche le
+    proxy d'une vraie minorité anomale -- hypothèse à vérifier empiriquement,
+    pas une certitude."""
+    ids: set[str] = set()
+    min_rank = _SEVERITY_ORDER[min_severity] if min_severity is not None else None
+    for finding in findings:
+        if min_rank is not None and _SEVERITY_ORDER[finding.severity] < min_rank:
+            continue
         ids.update(finding.affected_nodes)
     return ids
 

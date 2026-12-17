@@ -23,12 +23,13 @@ import numpy as np
 from neo4j import Session
 
 from packages.core.models.node import CuzNode
-from packages.detection.models import Finding
+from packages.detection.models import Finding, Severity
 from packages.detection.runner import DetectionRunner
 from packages.graph.client import Neo4jClient
 from packages.ml.anomaly.evaluate import (
     AucRocResult,
     compute_auc_roc,
+    findings_count_by_severity,
     node_ids_with_known_findings,
 )
 from packages.ml.anomaly.train_dominant import DEFAULT_EPOCHS, train_dominant
@@ -56,6 +57,7 @@ class TenantAnomalyReport:
     synthetic_node_count: int
     top_anomalies: list[AnomalyRow]
     auc_roc: AucRocResult | None
+    findings_by_severity: dict[str, int]
 
 
 def reconstruct_node_id_order(hetero_result: HeteroExportResult) -> list[str]:
@@ -83,6 +85,7 @@ def train_and_report(
     real_nodes: list[CuzNode] | None = None,
     export_result: TenantExportResult | None = None,
     findings: list[Finding] | None = None,
+    min_severity: Severity | None = None,
     **train_kwargs: object,
 ) -> TenantAnomalyReport:
     """`real_nodes`/`export_result`/`findings` injectables pour les tests
@@ -122,7 +125,7 @@ def train_and_report(
 
     if findings is None:
         findings = DetectionRunner().run_all(tenant_id)
-    known_anomalous = node_ids_with_known_findings(findings)
+    known_anomalous = node_ids_with_known_findings(findings, min_severity=min_severity)
     auc_result = compute_auc_roc(real_scores, real_node_ids, known_anomalous)
 
     return TenantAnomalyReport(
@@ -130,6 +133,7 @@ def train_and_report(
         synthetic_node_count=export_result.synthetic_node_count,
         top_anomalies=top_anomalies,
         auc_roc=auc_result,
+        findings_by_severity=findings_count_by_severity(findings),
     )
 
 
@@ -138,12 +142,30 @@ def main() -> None:
     parser.add_argument("--tenant", required=True)
     parser.add_argument("--top", type=int, default=20)
     parser.add_argument("--epochs", type=int, default=DEFAULT_EPOCHS)
+    parser.add_argument(
+        "--min-severity",
+        choices=["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"],
+        default=None,
+        help=(
+            "Ne retient, comme ground truth AUC-ROC, que les findings de cette "
+            "sévérité ou plus grave (défaut : tous les findings, sans filtre -- "
+            "comportement historique). Utile quand le taux de positifs sans "
+            "filtre est trop élevé pour que l'AUC-ROC veuille dire quelque chose "
+            "(cf. docstring de packages.ml.anomaly.evaluate.node_ids_with_known_findings)."
+        ),
+    )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
     driver = Neo4jClient.get_driver()
     with driver.session() as session:
-        report = train_and_report(session, args.tenant, top_n=args.top, epochs=args.epochs)
+        report = train_and_report(
+            session,
+            args.tenant,
+            top_n=args.top,
+            epochs=args.epochs,
+            min_severity=args.min_severity,
+        )
 
     logger.info(
         "tenant=%s : %d nœud(s) réel(s), %d synthétique(s)",
@@ -151,6 +173,9 @@ def main() -> None:
         report.real_node_count,
         report.synthetic_node_count,
     )
+    logger.info("Findings réels par sévérité : %s", report.findings_by_severity)
+    if args.min_severity is not None:
+        logger.info("Ground truth AUC-ROC filtré : min_severity=%s", args.min_severity)
     if report.auc_roc is not None:
         logger.info(
             "AUC-ROC = %.3f (%d positif(s) sur %d nœud(s) réel(s))",

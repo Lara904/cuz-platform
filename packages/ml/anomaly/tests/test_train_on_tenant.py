@@ -22,11 +22,11 @@ def _node(node_id: str, node_type: NodeType, name: str, *, tenant_id: str = "acm
     )
 
 
-def _finding(affected_nodes: list[str]) -> Finding:
+def _finding(affected_nodes: list[str], severity: str = "HIGH") -> Finding:
     return Finding(
         tenant_id="acmecorp",
         rule_id="TEST-RULE",
-        severity="HIGH",
+        severity=severity,  # type: ignore[arg-type]
         title="t",
         description="t",
         affected_nodes=affected_nodes,
@@ -148,3 +148,62 @@ def test_auc_roc_computed_when_enough_findings_provided() -> None:
     assert report.auc_roc is not None
     assert report.auc_roc.num_positive == 12
     assert report.auc_roc.num_total == 60
+
+
+def test_findings_by_severity_reported_regardless_of_filter() -> None:
+    real_nodes = [_node(f"real-{i}", NodeType.SERVER, f"real-{i}") for i in range(15)]
+    export_result = _build_export_result(real_nodes, [])
+    session = MagicMock()
+    findings = [
+        _finding(["real-0"], severity="LOW"),
+        _finding(["real-1"], severity="LOW"),
+        _finding(["real-2"], severity="CRITICAL"),
+    ]
+    report = train_and_report(
+        session,
+        "acmecorp",
+        top_n=5,
+        epochs=2,
+        real_nodes=real_nodes,
+        export_result=export_result,
+        findings=findings,
+    )
+    assert report.findings_by_severity == {"LOW": 2, "CRITICAL": 1}
+
+
+def test_min_severity_narrows_the_auc_roc_ground_truth() -> None:
+    """Écart réel constaté sur acmecorp (P3.3, 2026-12-17) : sans filtre, le
+    taux de positifs était trop élevé (60%) pour un AUC-ROC significatif --
+    min_severity restreint le proxy aux findings les plus graves."""
+    real_nodes = [_node(f"real-{i}", NodeType.SERVER, f"real-{i}") for i in range(60)]
+    export_result = _build_export_result(real_nodes, [])
+    session = MagicMock()
+    # 40 LOW (bruit) + 12 CRITICAL : sans filtre, 52 positifs/60 (trop -- test
+    # d'ailleurs que ça resterait calculable, pas le point ici) ; avec
+    # min_severity=CRITICAL, seuls les 12 CRITICAL comptent.
+    findings = [_finding([f"real-{i}" for i in range(40)], severity="LOW")]
+    findings.append(_finding([f"real-{i}" for i in range(40, 52)], severity="CRITICAL"))
+
+    report_unfiltered = train_and_report(
+        session,
+        "acmecorp",
+        top_n=5,
+        epochs=2,
+        real_nodes=real_nodes,
+        export_result=export_result,
+        findings=findings,
+    )
+    report_filtered = train_and_report(
+        session,
+        "acmecorp",
+        top_n=5,
+        epochs=2,
+        real_nodes=real_nodes,
+        export_result=export_result,
+        findings=findings,
+        min_severity="CRITICAL",
+    )
+    assert report_unfiltered.auc_roc is not None
+    assert report_unfiltered.auc_roc.num_positive == 52
+    assert report_filtered.auc_roc is not None
+    assert report_filtered.auc_roc.num_positive == 12
