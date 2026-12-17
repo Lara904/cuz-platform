@@ -18,6 +18,13 @@ ce module (il réagit correctement à une absence de donnée), c'est un gap de
 collecte en amont, à traiter séparément si la convention DICT doit un jour être
 réellement peuplée.
 
+P3.2 bis (suite, cf. DEC-037) : plutôt que de traduire criticality_raw en DICT
+(ce que docs/dict-convention.md documente explicitement comme « une invention »
+-- une seule note globale ne permet pas de deviner les 4 axes D/I/C/T), cette
+donnée réelle et déjà posée par ServiceNow est encodée ici directement comme sa
+propre feature (criticality_raw_known/criticality_raw_norm), sans jamais la
+faire passer par la convention DICT. Aucun axe D/I/C/T n'est inventé.
+
 Ordre des colonnes (FIGÉ — tout changement d'ordre ou d'ajout casse la
 compatibilité avec un modèle déjà entraîné, donc à versionner explicitement) :
   0. confidence_score            (déjà dans [0,1])
@@ -27,6 +34,8 @@ compatibilité avec un modèle déjà entraîné, donc à versionner expliciteme
   4. criticality_max_norm        (max(D,I,C,T) / 4, 0.0 si non renseigné)
   5. source_count_norm           (len(sources) / 5, plafonné à 1.0 — diversité des sources)
   6. age_days_log                (log1p(jours depuis created_at) — échelle bornée, testé)
+  7. criticality_raw_known       (1.0 si attributes["criticality_raw"] est une valeur reconnue)
+  8. criticality_raw_norm        (ordinal critical=4/high=3/medium=2/low=1, / 4 ; 0.0 si absent/inconnu)
 """
 
 import math
@@ -43,11 +52,26 @@ NUMERIC_FEATURE_NAMES = [
     "criticality_max_norm",
     "source_count_norm",
     "age_days_log",
+    "criticality_raw_known",
+    "criticality_raw_norm",
 ]
 
 STALE_FRESHNESS_THRESHOLD = 0.2  # cohérent avec CIS-004 (packages/detection/tier_classifier.py)
 _MAX_CRITICALITY_AXIS_VALUE = 4.0  # axes DICT bornés 1-4 (packages/core/scoring/criticality.py)
 _SOURCE_COUNT_NORM_CAP = 5.0
+
+# Même vocabulaire/ordre que SERVICENOW_BUSINESS_CRITICALITY_MAP
+# (packages/connectors/servicenow/mapper.py) et business_process_loader.py (P1.16).
+# PAS la convention DICT : ceci encode criticality_raw directement comme sa propre
+# feature ordinale, jamais traduite en axes D/I/C/T (cf. docs/dict-convention.md,
+# « la traduction serait une invention » -- DEC-037). Chaîne non reconnue ou absente
+# -> known=0.0, norm=0.0, jamais une valeur devinée.
+CRITICALITY_RAW_ORDER: dict[str, float] = {
+    "critical": 4.0,
+    "high": 3.0,
+    "medium": 2.0,
+    "low": 1.0,
+}
 
 
 def build_universal_numeric_features(
@@ -73,6 +97,15 @@ def build_universal_numeric_features(
     age_days = max((now - created_at).total_seconds() / 86400.0, 0.0)
     age_days_log = math.log1p(age_days)
 
+    criticality_raw = node.attributes.get("criticality_raw")
+    raw_order = (
+        CRITICALITY_RAW_ORDER.get(criticality_raw) if isinstance(criticality_raw, str) else None
+    )
+    criticality_raw_known = 1.0 if raw_order is not None else 0.0
+    criticality_raw_norm = (
+        (raw_order / _MAX_CRITICALITY_AXIS_VALUE) if raw_order is not None else 0.0
+    )
+
     return [
         node.confidence_score,
         node.freshness_score,
@@ -81,4 +114,6 @@ def build_universal_numeric_features(
         criticality_max_norm,
         source_count_norm,
         age_days_log,
+        criticality_raw_known,
+        criticality_raw_norm,
     ]

@@ -24,8 +24,9 @@ def _node(**overrides: object) -> CuzNode:
     return CuzNode(**defaults)  # type: ignore[arg-type]
 
 
-def test_feature_dim_is_391() -> None:
-    assert FEATURE_DIM == 391
+def test_feature_dim_is_393() -> None:
+    """393 = 384 (embedding) + 9 (bloc numérique, depuis DEC-037 -- ex-391/7)."""
+    assert FEATURE_DIM == 393
     assert TEXT_EMBEDDING_DIM == 384
 
 
@@ -43,7 +44,7 @@ def test_raises_explicit_error_when_embedding_has_wrong_dimension() -> None:
 def test_assembles_vector_of_correct_dimension_when_embedding_present() -> None:
     node = _node(embedding=[0.1] * 384)
     vec = assemble_feature_vector(node)
-    assert vec.shape == (391,)
+    assert vec.shape == (393,)
     assert vec.dtype == np.float32
 
 
@@ -60,7 +61,7 @@ def test_no_nan_in_assembled_vector() -> None:
 
 def test_empty_list_returns_correctly_shaped_empty_matrix() -> None:
     matrix = assemble_feature_matrix([])
-    assert matrix.shape == (0, 391)
+    assert matrix.shape == (0, 393)
 
 
 def test_matrix_stacks_multiple_nodes() -> None:
@@ -69,4 +70,4 @@ def test_matrix_stacks_multiple_nodes() -> None:
         _node(node_type=NodeType.USER, embedding=[0.2] * 384),
     ]
     matrix = assemble_feature_matrix(nodes)
-    assert matrix.shape == (2, 391)
+    assert matrix.shape == (2, 393)

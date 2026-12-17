@@ -1,8 +1,8 @@
 # packages/ml/features/node_features.py
 """P3.2 : assemble le vecteur de features final d'un nœud : embedding textuel
-(384) + bloc numérique universel (7) = 391 dimensions, IDENTIQUES pour les 26
-NodeType (cf. DEC-024 côté Project claude.ai, DEC-035 ici pour la version
-réellement committée dans ce dépôt).
+(384) + bloc numérique universel (9, depuis DEC-037 -- ex-7) = 393 dimensions,
+IDENTIQUES pour les 26 NodeType (cf. DEC-024 côté Project claude.ai, DEC-035
+ici pour la version réellement committée dans ce dépôt).
 
 Ce vecteur à 391 dims est une alternative à packages/ml/export/placeholder_features.py
 (28 dims, P3.1) : les deux coexistent, packages/ml/export/pyg_export.py (P3.1,
