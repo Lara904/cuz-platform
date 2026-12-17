@@ -92,6 +92,22 @@ Elles lisent des propriétés (`port_22_exposed`, `tls_cert_expired`, …) que l
 `RULE_TRIGGERS` est prête pour le jour où la propriété sera produite, mais **NET-001 n'a pas pu être
 validée sur un finding réel** : seul son routage (mutation SERVER) l'est.
 
+**Mise à jour DEC-044** : les propriétés CIS sont désormais produites par un connecteur et promues
+(source de chacune en commentaire dans `packages/detection/rules/cis.py`), et
+`packages/detection/tests/test_cis_coverage.py` échoue si une règle CIS lit une propriété non promue.
+Restent volontairement sans source :
+- **CIS-009** (`image_signed`) : pas de politique de signature (clé/identité cosign de confiance)
+  définie, donc aucun moyen honnête de dire qu'une image est « non signée ».
+- **CIS-005** si l'app registration Entra n'a pas `GroupMember.Read.All` : le connecteur journalise
+  un avertissement et n'émet aucun groupe.
+- **CIS-008 / CIS-012** ne couvrent que l'authentification et le rate limiting **au niveau Ingress**
+  (annotations nginx, Middlewares Traefik). Une authentification faite par l'application n'est pas
+  observable. Un Middleware illisible rend la valeur inconnue (non promue), jamais `false`.
+- Les Ingress ne sont collectés qu'au `pull_full` (réconciliation), pas par le watch temps réel.
+- `crypto_scan` en mode scan réel (sslyze) : le mapper ne lit que le format simplifié des fixtures
+  (`accepted_protocols`, `certificate.not_valid_after`…), pas la sortie JSON brute de sslyze. Écart
+  antérieur à DEC-044, non corrigé ici.
+
 ### Table de correspondance maintenue à la main
 `RULE_TRIGGERS` doit suivre les requêtes Cypher. Le test `test_triggers_cover_every_type_cited_in_rule_cypher`
 échoue si une requête cite un `node_type`/`edge_type` absent de la table, mais ne voit pas une règle qui

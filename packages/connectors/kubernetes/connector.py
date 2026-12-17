@@ -19,10 +19,43 @@ from kubernetes import client, config, watch
 
 from packages.core.interfaces.connector import IConnector
 from packages.core.models.events import EventType, RawEvent
+from packages.core.secret_detection import is_secret_key
 
 logger = logging.getLogger(__name__)
 
 WATCH_QUEUE_SIZE = 1000  # borne la mémoire : au-delà, le thread du watch attend (contre-pression)
+
+# CIS-008/012 (DEC-044) : annotations Ingress pertinentes, seules conservées (jamais toutes les
+# annotations : elles peuvent elles-mêmes contenir des valeurs sensibles).
+NGINX_AUTH_ANNOTATIONS = (
+    "nginx.ingress.kubernetes.io/auth-url",
+    "nginx.ingress.kubernetes.io/auth-type",
+    "nginx.ingress.kubernetes.io/auth-tls-secret",
+)
+NGINX_RATE_LIMIT_ANNOTATIONS = (
+    "nginx.ingress.kubernetes.io/limit-rps",
+    "nginx.ingress.kubernetes.io/limit-rpm",
+    "nginx.ingress.kubernetes.io/limit-connections",
+    "nginx.ingress.kubernetes.io/global-rate-limit",
+)
+TRAEFIK_MIDDLEWARES_ANNOTATION = "traefik.ingress.kubernetes.io/router.middlewares"
+# Traefik v3 (traefik.io) puis v2 historique (traefik.containo.us) -- k3d embarque Traefik.
+TRAEFIK_CRD_GROUPS = ("traefik.io", "traefik.containo.us")
+MIDDLEWARE_CHAIN_MAX_DEPTH = 3
+
+
+def _plaintext_secret_env_keys(pod: Any) -> list[str]:
+    """CIS-010 (DEC-044) : variables d'environnement à valeur LITTÉRALE dont le nom évoque un
+    secret (`DB_PASSWORD=...` en dur dans le manifeste, au lieu d'un valueFrom secretKeyRef).
+    Seuls `conteneur:VARIABLE` sont renvoyés, jamais la valeur."""
+    keys = []
+    spec = pod.spec
+    containers = list(spec.containers or []) + list(getattr(spec, "init_containers", None) or [])
+    for c in containers:
+        for env in getattr(c, "env", None) or []:
+            if env.value_from is None and env.value and is_secret_key(env.name):
+                keys.append(f"{c.name}:{env.name}")
+    return sorted(keys)
 
 
 def _owner_deployment(pod: Any) -> str | None:
@@ -39,6 +72,8 @@ class KubernetesConnector(IConnector):
         self.cluster_name = cluster_name
         config.load_kube_config(config_file=kubeconfig_path)  # type: ignore[no-untyped-call, unused-ignore]  # stubs kubernetes sans annotations
         self.core_v1 = client.CoreV1Api()
+        self.networking_v1 = client.NetworkingV1Api()
+        self.custom_api = client.CustomObjectsApi()
 
     async def test_connection(self) -> bool:
         try:
@@ -88,7 +123,92 @@ class KubernetesConnector(IConnector):
             "owner_deployment": _owner_deployment(pod),
             "is_public_exposed": self._pod_is_public_exposed(pod, services),
             "phase": pod.status.phase,
+            "plaintext_secret_env_keys": _plaintext_secret_env_keys(pod),
         }
+
+    def _resolve_traefik_middleware(
+        self, namespace: str, name: str, depth: int = 0
+    ) -> list[str] | None:
+        """Types de middleware Traefik (clés de spec : basicAuth, rateLimit...). None si le
+        CRD n'est pas lisible (absent, 403, 404) : on ne conclut jamais à l'absence d'auth
+        sur un middleware qu'on n'a pas pu lire."""
+        for group in TRAEFIK_CRD_GROUPS:
+            try:
+                obj = cast(
+                    dict[str, Any],
+                    self.custom_api.get_namespaced_custom_object(
+                        group, "v1alpha1", namespace, "middlewares", name
+                    ),
+                )
+            except Exception:
+                continue
+            spec = obj.get("spec") or {}
+            kinds = list(spec.keys())
+            chain = (spec.get("chain") or {}).get("middlewares") or []
+            if chain:
+                if depth >= MIDDLEWARE_CHAIN_MAX_DEPTH:
+                    return None
+                for link in chain:
+                    sub = self._resolve_traefik_middleware(
+                        link.get("namespace") or namespace, link["name"], depth + 1
+                    )
+                    if sub is None:
+                        return None
+                    kinds.extend(sub)
+            return kinds
+        return None
+
+    def _ingress_record(
+        self, ing: Any, namespace_uid: str, known_namespaces: list[str]
+    ) -> dict[str, Any]:
+        annotations = ing.metadata.annotations or {}
+        middlewares = []
+        for ref in filter(None, (annotations.get(TRAEFIK_MIDDLEWARES_ANNOTATION) or "").split(",")):
+            ref = ref.strip().split("@", 1)[0]  # "<ns>-<nom>@kubernetescrd"
+            # "<ns>-<nom>" est ambigu si l'un des deux contient un tiret : on prend le plus
+            # long namespace connu qui préfixe la référence.
+            candidates = [ns for ns in known_namespaces if ref.startswith(f"{ns}-")]
+            if not candidates:
+                middlewares.append({"ref": ref, "kinds": None})
+                continue
+            ns = max(candidates, key=len)
+            kinds = self._resolve_traefik_middleware(ns, ref[len(ns) + 1 :])
+            middlewares.append({"ref": ref, "kinds": kinds})
+        rules = ing.spec.rules or []
+        return {
+            "uid": ing.metadata.uid,
+            "name": ing.metadata.name,
+            "namespace": ing.metadata.namespace,
+            "namespace_uid": namespace_uid,
+            "cluster_name": self.cluster_name,
+            "ingress_class": ing.spec.ingress_class_name,
+            "hosts": sorted({r.host for r in rules if r.host}),
+            "tls": bool(ing.spec.tls),
+            "owner": (ing.metadata.labels or {}).get("owner"),
+            "auth_annotations": sorted(a for a in NGINX_AUTH_ANNOTATIONS if a in annotations),
+            "rate_limit_annotations": sorted(
+                a for a in NGINX_RATE_LIMIT_ANNOTATIONS if a in annotations
+            ),
+            "traefik_middlewares": middlewares,
+        }
+
+    def _ingress_events(self, namespace_uids: dict[str, str]) -> list[RawEvent]:
+        """CIS-008/012 (DEC-044). Lecture seule (ClusterRole cuz-reader étendu aux ingresses et
+        middlewares). Échec de listing (RBAC) : journalisé, aucun nœud API émis."""
+        try:
+            ingresses = cast(list[Any], self.networking_v1.list_ingress_for_all_namespaces().items)
+        except Exception as e:
+            logger.warning("Ingresses non collectés (%s) : CIS-008/CIS-012 sans données.", e)
+            return []
+        known = list(namespace_uids)
+        return [
+            self._wrap(
+                "ingress",
+                self._ingress_record(ing, namespace_uids.get(ing.metadata.namespace, ""), known),
+            )
+            for ing in ingresses
+            if ing.metadata.namespace in namespace_uids
+        ]
 
     async def pull_full(self) -> list[RawEvent]:
         events: list[RawEvent] = [self._wrap("cluster", {"name": self.cluster_name})]
@@ -103,8 +223,10 @@ class KubernetesConnector(IConnector):
                     },
                 )
             )
+        namespace_uids: dict[str, str] = {}
         for ns in cast(list[Any], self.core_v1.list_namespace().items):
             ns_name = ns.metadata.name
+            namespace_uids[ns_name] = ns.metadata.uid
             ns_raw = {"name": ns_name, "uid": ns.metadata.uid, "cluster_name": self.cluster_name}
             events.append(self._wrap("namespace", ns_raw))
             services = self._list_services(ns_name)
@@ -112,6 +234,9 @@ class KubernetesConnector(IConnector):
                 events.append(
                     self._wrap("pod", self._pod_record(pod, ns_name, ns.metadata.uid, services))
                 )
+        # Ingresses : pull_full uniquement (réconciliation), pas de watch -- limite assumée,
+        # un ingress modifié est pris en compte au prochain pull_full.
+        events.extend(self._ingress_events(namespace_uids))
         return events
 
     async def subscribe_events(self) -> AsyncIterator[RawEvent]:

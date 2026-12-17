@@ -265,3 +265,102 @@ def test_valid_certificate_is_not_flagged_expired():
         }
     )
     assert node.attributes["cert_expired"] is False
+
+
+# ── DEC-044 : couverture CIS-002 / CIS-007 / CIS-010 ─────────────────────────
+
+
+def _sg(from_port: int, to_port: int, protocol: str = "tcp", cidrs=("0.0.0.0/0",)):
+    return TerraformMapper(TENANT).map_resource(
+        {
+            "type": "aws_security_group_rule",
+            "name": "rule",
+            "attributes": {
+                "from_port": from_port,
+                "to_port": to_port,
+                "protocol": protocol,
+                "cidr_blocks": list(cidrs),
+            },
+        }
+    )
+
+
+def test_ssh_rule_is_also_a_critical_port_exposure():
+    node = _sg(22, 22)
+    assert node.attributes["critical_port_exposed"] is True
+    assert node.attributes["critical_ports"] == [22]
+
+
+def test_database_port_range_is_a_critical_port_exposure():
+    node = _sg(3300, 5500)
+    assert node.attributes["critical_port_exposed"] is True
+    assert node.attributes["critical_ports"] == [3306, 3389, 5432]
+    assert node.attributes["port_22_exposed"] is False
+
+
+def test_https_only_rule_is_not_a_critical_port_exposure():
+    assert _sg(443, 443).attributes["critical_port_exposed"] is False
+
+
+def test_udp_rule_on_a_critical_port_number_is_not_flagged():
+    assert _sg(3389, 3389, protocol="udp").attributes["critical_port_exposed"] is False
+
+
+def test_all_protocols_rule_covering_rdp_is_flagged():
+    assert _sg(0, 65535, protocol="-1").attributes["critical_port_exposed"] is True
+
+
+def test_db_instance_without_backups_is_flagged():
+    node = TerraformMapper(TENANT).map_resource(
+        {
+            "type": "aws_db_instance",
+            "name": "billing",
+            "attributes": {"identifier": "db-billing", "backup_retention_period": 0},
+        }
+    )
+    assert node.node_type == NodeType.DATABASE
+    assert node.name == "db-billing"
+    assert node.attributes["backup_configured"] is False
+
+
+def test_db_instance_with_backups_is_not_flagged():
+    node = TerraformMapper(TENANT).map_resource(
+        {
+            "type": "aws_db_instance",
+            "name": "billing",
+            "attributes": {"identifier": "db-billing", "backup_retention_period": 7},
+        }
+    )
+    assert node.attributes["backup_configured"] is True
+    assert node.attributes["backup_retention_days"] == 7
+
+
+def test_db_instance_without_retention_attribute_gets_no_backup_flag():
+    """Jamais un False deviné : sans l'attribut source, la règle ne doit pas matcher."""
+    node = TerraformMapper(TENANT).map_resource(
+        {"type": "aws_db_instance", "name": "billing", "attributes": {"identifier": "db"}}
+    )
+    assert "backup_configured" not in node.attributes
+
+
+def test_plaintext_password_in_state_is_flagged_by_key_name_only():
+    node = TerraformMapper(TENANT).map_resource(
+        {
+            "type": "aws_db_instance",
+            "name": "billing",
+            "attributes": {
+                "identifier": "db-billing",
+                "backup_retention_period": 7,
+                "password": "S3cr3t-Do-Not-Leak",
+            },
+        }
+    )
+    assert node.attributes["plaintext_secret"] is True
+    assert node.attributes["plaintext_secret_keys"] == ["password"]
+    assert "S3cr3t-Do-Not-Leak" not in json.dumps(node.attributes)
+
+
+def test_resource_without_secret_attribute_is_explicitly_not_flagged():
+    node = _sg(443, 443)
+    assert node.attributes["plaintext_secret"] is False
+    assert "plaintext_secret_keys" not in node.attributes

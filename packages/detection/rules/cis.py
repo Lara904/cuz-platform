@@ -1,12 +1,14 @@
 # packages/detection/rules/cis.py
 # CIS-001 à CIS-012 (guide V3, liste en une phrase chacune).
-# Règle : uniquement des propriétés natives du graphe. Quand la propriété n'est
-# produite par aucun connecteur, la règle existe mais ne matche pas (0 finding
-# sur AcmeCorp) — c'est attendu. Les noms de propriétés sont ceux que la règle
-# attend ; aucun n'est encore produit sauf ceux indiqués comme "natifs".
+# Règle : uniquement des propriétés natives du graphe.
+# DEC-044 : jusqu'à P3.3, 8 de ces règles lisaient des propriétés qu'aucun connecteur ne
+# produisait (elles ne pouvaient jamais matcher). Chaque commentaire ci-dessous indique
+# désormais la SOURCE réelle de la propriété. Seule CIS-009 reste sans source (voir sa note).
+# Garde-fou : packages/detection/tests/test_cis_coverage.py échoue si une règle lit une
+# propriété non promue par le GraphWriter.
 from packages.detection.rules import RuleSpec, make_rule
 
-CIS_001 = RuleSpec(  # propriété attendue : tls_cert_expired (non produite)
+CIS_001 = RuleSpec(  # tls_cert_expired : crypto_scan (certificat servi, not_valid_after)
     rule_id="CIS-001",
     severity="HIGH",
     title="Certificat TLS expiré",
@@ -18,7 +20,7 @@ WHERE n.tls_cert_expired = true
 RETURN [n.id] AS node_ids, [n.name] AS node_names""",
 )
 
-CIS_002 = RuleSpec(  # critical_port_exposed : non produite
+CIS_002 = RuleSpec(  # critical_port_exposed : terraform aws_security_group_rule
     rule_id="CIS-002",
     severity="HIGH",
     title="Port critique exposé",
@@ -54,7 +56,7 @@ WHERE n.freshness_score < 0.2
 RETURN [n.id] AS node_ids, [n.name] AS node_names""",
 )
 
-CIS_005 = RuleSpec(  # arêtes MEMBER_OF : non produites
+CIS_005 = RuleSpec(  # GROUP + MEMBER_OF : entra_id (GroupMember.Read.All requis)
     rule_id="CIS-005",
     severity="MEDIUM",
     title="Groupe avec membre direct (hors rôle)",
@@ -66,7 +68,7 @@ MATCH (g:CuzNode {tenant_id: $tenant_id, node_type: 'GROUP'})
 RETURN [g.id, u.id] AS node_ids, [g.name, u.name] AS node_names""",
 )
 
-CIS_006 = RuleSpec(  # permanent_credential : non produite
+CIS_006 = RuleSpec(  # permanent_credential : entra_id (password/keyCredentials)
     rule_id="CIS-006",
     severity="HIGH",
     title="Service account avec credential permanent",
@@ -78,7 +80,7 @@ WHERE n.permanent_credential = true
 RETURN [n.id] AS node_ids, [n.name] AS node_names""",
 )
 
-CIS_007 = RuleSpec(  # backup_configured : non produite
+CIS_007 = RuleSpec(  # backup_configured : terraform aws_db_instance
     rule_id="CIS-007",
     severity="HIGH",
     title="Base de données sans backup configuré",
@@ -90,7 +92,7 @@ WHERE n.backup_configured = false
 RETURN [n.id] AS node_ids, [n.name] AS node_names""",
 )
 
-CIS_008 = RuleSpec(  # auth_required : non produite
+CIS_008 = RuleSpec(  # auth_required : kubernetes Ingress (annotations nginx / Traefik)
     rule_id="CIS-008",
     severity="HIGH",
     title="Ingress sans authentification",
@@ -102,7 +104,10 @@ WHERE n.auth_required = false
 RETURN [n.id] AS node_ids, [n.name] AS node_names""",
 )
 
-CIS_009 = RuleSpec(  # image_signed : non produite
+# image_signed : TOUJOURS non produite (DEC-044). "Signée" n'a de sens que relativement à
+# une clé/identité de confiance (cosign) qu'aucune politique CUz ne définit ; poser False
+# sans vérification réelle serait inventer un finding. La règle reste, elle ne matche pas.
+CIS_009 = RuleSpec(
     rule_id="CIS-009",
     severity="MEDIUM",
     title="Image de conteneur non signée",
@@ -114,7 +119,7 @@ WHERE n.image_signed = false
 RETURN [n.id] AS node_ids, [n.name] AS node_names""",
 )
 
-CIS_010 = RuleSpec(  # plaintext_secret : non produite
+CIS_010 = RuleSpec(  # plaintext_secret : env littéral des pods k8s + attributs du tfstate
     rule_id="CIS-010",
     severity="HIGH",
     title="Secret en clair dans les attributs",
@@ -126,7 +131,7 @@ WHERE n.plaintext_secret = true
 RETURN [n.id] AS node_ids, [n.name] AS node_names""",
 )
 
-CIS_011 = RuleSpec(  # is_admin + permanent : non produites
+CIS_011 = RuleSpec(  # is_admin + permanent : terraform aws_iam_role (DEC-004)
     rule_id="CIS-011",
     severity="HIGH",
     title="Rôle admin permanent",
@@ -138,7 +143,7 @@ WHERE r.is_admin = true AND r.permanent = true
 RETURN [r.id] AS node_ids, [r.name] AS node_names""",
 )
 
-CIS_012 = RuleSpec(  # rate_limited : non produite
+CIS_012 = RuleSpec(  # rate_limited : kubernetes Ingress (annotations nginx / Traefik)
     rule_id="CIS-012",
     severity="MEDIUM",
     title="API exposée sans rate limiting",

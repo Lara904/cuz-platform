@@ -14,6 +14,14 @@ rules:
 - apiGroups: [""]
   resources: ["namespaces", "pods", "services", "nodes"]
   verbs: ["get", "list", "watch"]
+# DEC-044 (CIS-008/CIS-012) : Ingress -> nœuds API, et lecture des Middlewares Traefik
+# référencés pour savoir s'ils authentifient / limitent le débit. Toujours lecture seule.
+- apiGroups: ["networking.k8s.io"]
+  resources: ["ingresses"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["traefik.io", "traefik.containo.us"]
+  resources: ["middlewares"]
+  verbs: ["get", "list"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
