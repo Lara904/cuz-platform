@@ -26,3 +26,11 @@ hvac>=2.1
 # Inventaire cryptographique (P2.16, packages/connectors/crypto_scan/)
 sslyze>=5.2
 cryptography>=42.0
+# Pipeline GNN (P3.1, packages/ml/) : export PyTorch Geometric + génération
+# synthétique NetworkX. CPU uniquement (aucun GPU dans ce dépôt/sandbox,
+# cf. DEC-026 dans DECISIONS.md) -- installer via
+# `pip install torch --index-url https://download.pytorch.org/whl/cpu` avant
+# `pip install -r requirements-dev.txt` pour éviter de tirer les variantes CUDA.
+torch==2.15.0
+torch_geometric>=2.8
+networkx>=3.0
