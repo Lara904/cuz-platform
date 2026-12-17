@@ -41,7 +41,7 @@ class EntraIDConnector(IConnector):
             r = await client.post(url, data=data)
             r.raise_for_status()
             resp = r.json()
-            self._token = resp["access_token"]
+            self._token = str(resp["access_token"])
             expires_in = resp.get("expires_in", 3600)
             from datetime import timedelta
 

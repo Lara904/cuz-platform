@@ -80,7 +80,7 @@ class ServiceNowConnector(IConnector):
             r.raise_for_status()
             resp = r.json()
 
-        self._token = resp["access_token"]
+        self._token = str(resp["access_token"])
         expires_in = resp.get("expires_in", 1800)  # ServiceNow : 1800s par défaut
         # marge de sécurité de 60s pour éviter d'utiliser un token qui expire
         self._token_expiry = datetime.now(UTC) + timedelta(seconds=expires_in - 60)
