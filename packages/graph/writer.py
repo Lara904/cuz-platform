@@ -52,6 +52,19 @@ NATIVE_PROMOTED_KEYS = [
     # correction que port_22_exposed/is_admin avant eux, appliquée dès l'introduction du connecteur.
     "has_weak_cipher",
     "retention_years",
+    # Couverture CIS (DEC-044) : CIS-001/002/006/007/008/010/012 attendaient ces propriétés
+    # natives depuis P1.8 sans qu'aucun connecteur ne les produise (cf. commentaires
+    # "non produite" historiques de packages/detection/rules/cis.py) -- même correction que
+    # port_22_exposed/is_admin (DEC-004). Chaque clé est désormais dérivée d'un signal réel
+    # par un connecteur (voir cis.py pour la source de chacune). image_signed (CIS-009)
+    # volontairement absent : aucun signal honnête disponible (cf. cis.py).
+    "tls_cert_expired",
+    "critical_port_exposed",
+    "permanent_credential",
+    "backup_configured",
+    "auth_required",
+    "plaintext_secret",
+    "rate_limited",
 ]
 
 # Neo4j n'accepte pas les maps comme valeur de propriété : la criticité DICT

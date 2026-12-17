@@ -220,3 +220,45 @@ def test_build_cbom_is_valid_cyclonedx_1_6_structure():
     assert cbom["bomFormat"] == "CycloneDX"
     assert cbom["specVersion"] == "1.6"
     assert len(cbom["components"]) == 2
+
+
+# ── DEC-044 : CIS-001 (certificat servi par l'endpoint) ──────────────────────
+
+
+def _crypto_raw(certificate: dict) -> dict:
+    return {
+        "host": "h.acmecorp.local",
+        "port": 443,
+        "protected_node_id": "x",
+        "scan_result": {"accepted_protocols": ["TLSv1.3"], "certificate": certificate},
+    }
+
+
+def test_served_expired_certificate_is_flagged():
+    node = CryptoScanMapper(TENANT).map_crypto_asset(
+        _crypto_raw({"not_valid_after": "2026-01-01T00:00:00Z"})
+    )
+    assert node.attributes["tls_cert_expired"] is True
+
+
+def test_served_valid_certificate_is_not_flagged():
+    node = CryptoScanMapper(TENANT).map_crypto_asset(
+        _crypto_raw({"not_valid_after": "2099-01-01T00:00:00Z"})
+    )
+    assert node.attributes["tls_cert_expired"] is False
+
+
+def test_unknown_expiry_is_none_never_false():
+    node = CryptoScanMapper(TENANT).map_crypto_asset(_crypto_raw({"key_size": 2048}))
+    assert node.attributes["tls_cert_expired"] is None
+
+
+@pytest.mark.asyncio
+async def test_acmecorp_fixture_legacy_endpoint_serves_the_expired_cert():
+    """Fixture : legacy.acmecorp.local sert le certificat déclaré
+    terraform:aws_acm_certificate.expired_cert (not_after 2026-01-01 dans le tfstate)."""
+    events = await _connector().pull_full()
+    mapper = CryptoScanMapper(TENANT)
+    by_host = {e.raw_data["host"]: mapper.map_crypto_asset(e.raw_data) for e in events}
+    assert by_host["legacy.acmecorp.local"].attributes["tls_cert_expired"] is True
+    assert by_host["backend.acmecorp.local"].attributes["tls_cert_expired"] is None

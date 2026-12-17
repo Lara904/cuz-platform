@@ -145,8 +145,14 @@ def _fake_api(monkeypatch):
         def list_namespaced_service(self, name):
             return SimpleNamespace(items=[svc])
 
+    class FakeNetworking:
+        def list_ingress_for_all_namespaces(self):
+            return SimpleNamespace(items=[])
+
     monkeypatch.setattr(connector_mod.config, "load_kube_config", lambda config_file: None)
     monkeypatch.setattr(connector_mod.client, "CoreV1Api", FakeCore)
+    monkeypatch.setattr(connector_mod.client, "NetworkingV1Api", FakeNetworking)
+    monkeypatch.setattr(connector_mod.client, "CustomObjectsApi", lambda: None)
 
 
 def test_pull_full_emits_cluster_namespace_and_pod(monkeypatch):
@@ -335,3 +341,215 @@ def test_watch_does_not_block_the_event_loop(monkeypatch):
     assert (
         asyncio.run(asyncio.wait_for(go(), timeout=5)) > 10
     )  # la boucle a continué pendant le watch
+
+
+# ── DEC-044 : CIS-010 (secrets en clair dans l'env) et CIS-008/012 (Ingress -> API) ──
+
+
+def _env(name, value=None, value_from=None):
+    return SimpleNamespace(name=name, value=value, value_from=value_from)
+
+
+def test_literal_secret_env_var_is_detected_without_its_value():
+    from packages.connectors.kubernetes.connector import _plaintext_secret_env_keys
+
+    app = SimpleNamespace(
+        name="app",
+        env=[
+            _env("DB_PASSWORD", "hunter2"),
+            _env("API_TOKEN", value_from=SimpleNamespace(secret_key_ref="x")),
+            _env("LOG_LEVEL", "debug"),
+        ],
+    )
+    init = SimpleNamespace(name="init", env=[_env("AWS_SECRET_ACCESS_KEY", "abc")])
+    pod = SimpleNamespace(spec=SimpleNamespace(containers=[app], init_containers=[init]))
+    keys = _plaintext_secret_env_keys(pod)
+    assert keys == ["app:DB_PASSWORD", "init:AWS_SECRET_ACCESS_KEY"]
+    assert "hunter2" not in str(keys)
+
+
+def test_mapper_pod_plaintext_secret_flag():
+    mapper = KubernetesMapper(TENANT)
+    flagged = mapper.map_pod(_pod_raw(plaintext_secret_env_keys=["app:DB_PASSWORD"]))
+    clean = mapper.map_pod(_pod_raw(plaintext_secret_env_keys=[]))
+    legacy_record = mapper.map_pod(_pod_raw())  # enregistrement d'avant DEC-044
+    assert flagged.attributes["plaintext_secret"] is True
+    assert clean.attributes["plaintext_secret"] is False
+    assert "plaintext_secret" not in legacy_record.attributes
+
+
+def _ingress_raw(**overrides) -> dict:
+    raw = {
+        "uid": "ing-uid",
+        "name": "frontend",
+        "namespace": "production",
+        "namespace_uid": "ns-uid-production",
+        "cluster_name": "acmecorp",
+        "ingress_class": "traefik",
+        "hosts": ["www.acmecorp.local"],
+        "tls": False,
+        "owner": None,
+        "auth_annotations": [],
+        "rate_limit_annotations": [],
+        "traefik_middlewares": [],
+    }
+    raw.update(overrides)
+    return raw
+
+
+def test_ingress_without_auth_or_rate_limit_is_public_api_flagged_false():
+    node = KubernetesMapper(TENANT).map_ingress(_ingress_raw())
+    assert node.node_type == NodeType.API
+    assert node.name == "production/frontend"
+    assert node.attributes["is_public"] is True
+    assert node.attributes["auth_required"] is False
+    assert node.attributes["rate_limited"] is False
+
+
+def test_ingress_with_nginx_annotations_is_protected():
+    node = KubernetesMapper(TENANT).map_ingress(
+        _ingress_raw(
+            auth_annotations=["nginx.ingress.kubernetes.io/auth-url"],
+            rate_limit_annotations=["nginx.ingress.kubernetes.io/limit-rps"],
+        )
+    )
+    assert node.attributes["auth_required"] is True
+    assert node.attributes["rate_limited"] is True
+
+
+def test_ingress_with_resolved_traefik_middlewares():
+    node = KubernetesMapper(TENANT).map_ingress(
+        _ingress_raw(
+            traefik_middlewares=[
+                {"ref": "production-auth", "kinds": ["basicAuth"]},
+                {"ref": "production-headers", "kinds": ["headers"]},
+            ]
+        )
+    )
+    assert node.attributes["auth_required"] is True
+    assert node.attributes["rate_limited"] is False
+
+
+def test_unresolvable_middleware_makes_capability_unknown_not_false():
+    node = KubernetesMapper(TENANT).map_ingress(
+        _ingress_raw(traefik_middlewares=[{"ref": "production-mystery", "kinds": None}])
+    )
+    assert node.attributes["auth_required"] is None
+    assert node.attributes["rate_limited"] is None
+
+
+def test_normalizer_ingress_produces_api_linked_to_namespace():
+    raw = RawEvent(
+        event_id="r-ing",
+        tenant_id=TENANT,
+        source="kubernetes",
+        event_type=EventType.NODE_CREATED,
+        timestamp=datetime.now(UTC),
+        raw_data={"object_type": "ingress", **_ingress_raw()},
+    )
+    results = Normalizer().normalize(raw)
+    api = next(r.node for r in results if r.node and r.node.node_type == NodeType.API)
+    edges = [r.edge for r in results if r.edge]
+    assert api.id == "kubernetes:ing-uid"
+    assert [(e.edge_type, e.source_id) for e in edges] == [(EdgeType.MEMBER_OF, api.id)]
+
+
+def _connector_with_middlewares(monkeypatch, middlewares: dict):
+    _fake_api(monkeypatch)
+
+    class FakeCustom:
+        def get_namespaced_custom_object(self, group, version, namespace, plural, name):
+            key = (namespace, name)
+            if group != "traefik.io" or key not in middlewares:
+                raise RuntimeError("404")
+            return {"spec": middlewares[key]}
+
+    monkeypatch.setattr(connector_mod.client, "CustomObjectsApi", FakeCustom)
+    return KubernetesConnector(TENANT, kubeconfig_path="unused")
+
+
+def _ingress_obj(annotations: dict):
+    return SimpleNamespace(
+        metadata=SimpleNamespace(
+            uid="ing-uid",
+            name="frontend",
+            namespace="prod-eu",
+            annotations=annotations,
+            labels={"owner": "team-web"},
+        ),
+        spec=SimpleNamespace(
+            ingress_class_name="traefik",
+            rules=[SimpleNamespace(host="www.acmecorp.local")],
+            tls=None,
+        ),
+    )
+
+
+def test_ingress_record_resolves_traefik_middleware_with_dashed_namespace(monkeypatch):
+    """ "<ns>-<nom>" est ambigu : prod-eu-auth = namespace prod-eu + middleware auth."""
+    conn = _connector_with_middlewares(
+        monkeypatch, {("prod-eu", "auth"): {"basicAuth": {"secret": "users"}}}
+    )
+    ing = _ingress_obj(
+        {"traefik.ingress.kubernetes.io/router.middlewares": "prod-eu-auth@kubernetescrd"}
+    )
+    record = conn._ingress_record(ing, "ns-uid", ["prod", "prod-eu"])
+    assert record["traefik_middlewares"] == [{"ref": "prod-eu-auth", "kinds": ["basicAuth"]}]
+    assert record["owner"] == "team-web"
+    assert KubernetesMapper(TENANT).map_ingress(record).attributes["auth_required"] is True
+
+
+def test_ingress_record_follows_traefik_chain(monkeypatch):
+    conn = _connector_with_middlewares(
+        monkeypatch,
+        {
+            ("prod-eu", "secure"): {"chain": {"middlewares": [{"name": "limit"}]}},
+            ("prod-eu", "limit"): {"rateLimit": {"average": 100}},
+        },
+    )
+    ing = _ingress_obj(
+        {"traefik.ingress.kubernetes.io/router.middlewares": "prod-eu-secure@kubernetescrd"}
+    )
+    record = conn._ingress_record(ing, "ns-uid", ["prod-eu"])
+    assert KubernetesMapper(TENANT).map_ingress(record).attributes["rate_limited"] is True
+
+
+def test_ingress_record_never_keeps_annotation_values(monkeypatch):
+    conn = _connector_with_middlewares(monkeypatch, {})
+    ing = _ingress_obj(
+        {
+            "nginx.ingress.kubernetes.io/auth-url": "https://user:pass@auth.internal/verify",
+            "some.other/annotation": "x",
+        }
+    )
+    record = conn._ingress_record(ing, "ns-uid", ["prod-eu"])
+    assert record["auth_annotations"] == ["nginx.ingress.kubernetes.io/auth-url"]
+    assert "user:pass" not in str(record)
+
+
+def test_pull_full_emits_ingress_after_pods(monkeypatch):
+    _fake_api(monkeypatch)
+
+    class FakeNetworking:
+        def list_ingress_for_all_namespaces(self):
+            ing = _ingress_obj({})
+            ing.metadata.namespace = "production"
+            return SimpleNamespace(items=[ing])
+
+    monkeypatch.setattr(connector_mod.client, "NetworkingV1Api", FakeNetworking)
+    events = asyncio.run(KubernetesConnector(TENANT, kubeconfig_path="unused").pull_full())
+    types = [e.raw_data["object_type"] for e in events]
+    assert types == ["cluster", "node", "namespace", "pod", "ingress"]
+    assert events[-1].raw_data["namespace_uid"] == "ns-uid-production"
+
+
+def test_pull_full_survives_ingress_listing_failure(monkeypatch):
+    _fake_api(monkeypatch)
+
+    class Forbidden:
+        def list_ingress_for_all_namespaces(self):
+            raise RuntimeError("403 Forbidden")
+
+    monkeypatch.setattr(connector_mod.client, "NetworkingV1Api", Forbidden)
+    events = asyncio.run(KubernetesConnector(TENANT, kubeconfig_path="unused").pull_full())
+    assert [e.raw_data["object_type"] for e in events] == ["cluster", "node", "namespace", "pod"]

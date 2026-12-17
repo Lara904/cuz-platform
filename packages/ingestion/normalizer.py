@@ -91,6 +91,14 @@ class Normalizer:
             elif obj_type == "service_principal":
                 node = self._stamp(mapper.map_service_principal(raw.raw_data["record"]))
                 results.append(self._wrap(raw, node=node))
+            elif obj_type == "group":
+                # CIS-005 (DEC-044) : groupe + arêtes USER -> GROUP (membres directs), même
+                # message donc même partition, comme les pods Kubernetes.
+                group = self._stamp(mapper.map_group(raw.raw_data["record"]))
+                results.append(self._wrap(raw, node=group))
+                for user_id in raw.raw_data.get("member_user_ids", []):
+                    edge = mapper.map_member_of_edge(user_id, raw.raw_data["record"]["id"])
+                    results.append(self._wrap(raw, edge=edge))
 
         elif raw.source == "cloud_detection":
             record = raw.raw_data["record"]
@@ -158,6 +166,24 @@ class Normalizer:
                 results.append(self._wrap(raw, edge=mapper.map_runs_on_edge(pod, cluster)))
                 if data.get("node_name"):
                     results.append(self._wrap(raw, edge=mapper.map_runs_on_edge(pod, server)))
+
+            elif obj == "ingress":
+                # CIS-008/012 (DEC-044) : Ingress -> API, rattaché à son namespace comme un pod.
+                data = raw.raw_data
+                cluster = self._stamp(mapper.map_cluster({"name": data["cluster_name"]}))
+                namespace = self._stamp(
+                    mapper.map_namespace(
+                        {
+                            "name": data["namespace"],
+                            "uid": data["namespace_uid"],
+                            "cluster_name": data["cluster_name"],
+                        }
+                    )
+                )
+                api = self._stamp(mapper.map_ingress(data))
+                for node in (cluster, namespace, api):
+                    results.append(self._wrap(raw, node=node))
+                results.append(self._wrap(raw, edge=mapper.map_member_of_edge(api, namespace)))
 
         elif raw.source == "terraform":
             node = self._stamp(mapper.map_resource(raw.raw_data["resource"]))

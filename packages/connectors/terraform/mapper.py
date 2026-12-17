@@ -7,6 +7,7 @@ from typing import Any
 from packages.core.models.enums import NodeType
 from packages.core.models.node import CuzNode
 from packages.core.scoring import compute_confidence, compute_freshness
+from packages.core.secret_detection import plaintext_secret_keys
 
 # Types de ressources Terraform reconnus → type de nœud CUz.
 # Les autres types sont ignorés (pas d'invention de mapping).
@@ -22,6 +23,9 @@ RESOURCE_TYPE_TO_NODE_TYPE = {
     "aws_iam_role": NodeType.ROLE,
     "aws_security_group_rule": NodeType.NETWORK,
     "aws_acm_certificate": NodeType.CERTIFICATE,
+    # DEC-044 (CIS-007) : base de données managée -- backup_retention_period est un attribut
+    # réel du schéma Terraform aws_db_instance (0 = sauvegardes automatiques désactivées).
+    "aws_db_instance": NodeType.DATABASE,
 }
 
 # P2.10 bis : seuil au-delà duquel un rôle IAM est considéré inutilisé (IAM-STALE-ROLE-001).
@@ -46,21 +50,54 @@ def _role_attributes(attrs: dict[str, Any], now: datetime) -> dict[str, Any]:
     return derived
 
 
-def _security_group_rule_attributes(attrs: dict[str, Any]) -> dict[str, Any]:
+# DEC-044 (CIS-002) : ports d'administration et de bases de données qui ne doivent jamais
+# être ouverts à Internet. 22/3389 = CIS AWS Foundations 5.2/5.3 ; les autres sont les ports
+# par défaut des services listés dans la description de la règle (base de données, admin).
+CRITICAL_PORTS = {
+    22: "ssh",
+    23: "telnet",
+    445: "smb",
+    1433: "mssql",
+    1521: "oracle",
+    3306: "mysql",
+    3389: "rdp",
+    5432: "postgresql",
+    5900: "vnc",
+    6379: "redis",
+    9200: "elasticsearch",
+    27017: "mongodb",
+}
+
+
+def _exposed_ports(attrs: dict[str, Any], candidates: Any) -> list[int]:
     from_port = attrs.get("from_port")
     to_port = attrs.get("to_port")
     protocol = attrs.get("protocol")
+    if not (isinstance(from_port, int) and isinstance(to_port, int)):
+        return []
+    if protocol not in ("tcp", "-1"):
+        return []
+    return sorted(p for p in candidates if from_port <= p <= to_port)
+
+
+def _security_group_rule_attributes(attrs: dict[str, Any]) -> dict[str, Any]:
     cidrs = attrs.get("cidr_blocks") or []
-    port_22_exposed = (
-        isinstance(from_port, int)
-        and isinstance(to_port, int)
-        and from_port <= 22 <= to_port
-        and protocol in ("tcp", "-1")
-    )
+    critical = _exposed_ports(attrs, CRITICAL_PORTS)
     return {
-        "port_22_exposed": bool(port_22_exposed),
+        "port_22_exposed": 22 in critical,
+        "critical_port_exposed": bool(critical),
+        "critical_ports": critical,
         "is_public": "0.0.0.0/0" in cidrs,
     }
+
+
+def _db_instance_attributes(attrs: dict[str, Any]) -> dict[str, Any]:
+    """CIS-007 : sans backup_retention_period dans le state, aucune valeur n'est posée
+    (backup_configured reste absent, la règle ne matche pas) -- jamais un False deviné."""
+    retention = attrs.get("backup_retention_period")
+    if not isinstance(retention, int):
+        return {}
+    return {"backup_configured": retention > 0, "backup_retention_days": retention}
 
 
 def _certificate_attributes(attrs: dict[str, Any], now: datetime) -> dict[str, Any]:
@@ -78,6 +115,7 @@ DERIVED_ATTRIBUTES: dict[str, Any] = {
     "aws_iam_role": _role_attributes,
     "aws_security_group_rule": lambda attrs, _now: _security_group_rule_attributes(attrs),
     "aws_acm_certificate": _certificate_attributes,
+    "aws_db_instance": lambda attrs, _now: _db_instance_attributes(attrs),
 }
 
 
@@ -93,12 +131,22 @@ class TerraformMapper:
         # Le nom réel de la ressource : bucket pour minio, nom/domaine pour les types P2.10 bis,
         # sinon nom Terraform.
         name = (
-            attrs.get("bucket") or attrs.get("domain_name") or attrs.get("name") or resource["name"]
+            attrs.get("bucket")
+            or attrs.get("domain_name")
+            or attrs.get("name")
+            or attrs.get("identifier")  # aws_db_instance (DEC-044)
+            or resource["name"]
         )
         last_seen = datetime.now(UTC)
         external_id = f"{resource['type']}.{resource['name']}"
         derive = DERIVED_ATTRIBUTES.get(resource["type"])
         derived = derive(attrs, last_seen) if derive else {}
+        # DEC-044 (CIS-010) : le tfstate stocke en clair les attributs sensibles (mot de passe
+        # d'une base, secret_string...). Seuls les NOMS des clés sont conservés, jamais la valeur.
+        secret_keys = plaintext_secret_keys(attrs)
+        derived["plaintext_secret"] = bool(secret_keys)
+        if secret_keys:
+            derived["plaintext_secret_keys"] = secret_keys
         return CuzNode(
             tenant_id=self.tenant_id,
             node_type=node_type,

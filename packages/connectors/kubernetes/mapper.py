@@ -32,6 +32,38 @@ def _node(
     )
 
 
+# Clés de spec d'un Middleware Traefik qui authentifient / limitent le débit.
+TRAEFIK_AUTH_KINDS = frozenset({"basicAuth", "digestAuth", "forwardAuth"})
+TRAEFIK_RATE_LIMIT_KINDS = frozenset({"rateLimit"})
+
+
+def _plaintext_secret_attributes(raw: dict[str, Any]) -> dict[str, Any]:
+    """CIS-010 : enregistrement d'un connecteur antérieur (sans le champ) -> rien de posé,
+    plaintext_secret reste absent plutôt que faussement False."""
+    keys = raw.get("plaintext_secret_env_keys")
+    if keys is None:
+        return {}
+    return {"plaintext_secret": bool(keys), "plaintext_secret_keys": list(keys)}
+
+
+def _ingress_capability(
+    raw: dict[str, Any], annotation_field: str, traefik_kinds: frozenset[str]
+) -> bool | None:
+    """True si une annotation nginx ou un middleware Traefik résolu la fournit ; None si un
+    middleware référencé n'a pas pu être lu et qu'aucun signal positif n'existe (inconnu) ;
+    False seulement quand toute la configuration a été lue et ne la fournit pas."""
+    if raw.get(annotation_field):
+        return True
+    unresolved = False
+    for mw in raw.get("traefik_middlewares", []):
+        kinds = mw.get("kinds")
+        if kinds is None:
+            unresolved = True
+        elif traefik_kinds.intersection(kinds):
+            return True
+    return None if unresolved else False
+
+
 class KubernetesMapper:
     def __init__(self, tenant_id: str):
         self.tenant_id = tenant_id
@@ -84,8 +116,36 @@ class KubernetesMapper:
                 "is_public_exposed": raw.get("is_public_exposed", False),
                 "phase": raw.get("phase"),
                 "owner_deployment": raw.get("owner_deployment"),
+                **_plaintext_secret_attributes(raw),
             },
             {"object_type": "pod"},
+        )
+
+    def map_ingress(self, raw: dict[str, Any]) -> CuzNode:
+        """Ingress -> API (CIS-008/012, DEC-044). is_public=True : un Ingress est par
+        définition le point d'entrée HTTP depuis l'extérieur du cluster (doc Kubernetes).
+        auth_required/rate_limited ne portent QUE sur la configuration au niveau ingress ;
+        une authentification faite par l'application elle-même n'est pas observable ici."""
+        auth = _ingress_capability(raw, "auth_annotations", TRAEFIK_AUTH_KINDS)
+        rate = _ingress_capability(raw, "rate_limit_annotations", TRAEFIK_RATE_LIMIT_KINDS)
+        return _node(
+            self.tenant_id,
+            NodeType.API,
+            f"{raw['namespace']}/{raw['name']}",
+            raw["uid"],
+            {
+                "namespace": raw["namespace"],
+                "cluster_name": raw["cluster_name"],
+                "hosts": raw.get("hosts", []),
+                "ingress_class": raw.get("ingress_class"),
+                "tls": raw.get("tls"),
+                "owner": raw.get("owner"),
+                "is_public": True,
+                "auth_required": auth,
+                "rate_limited": rate,
+                "traefik_middlewares": [m["ref"] for m in raw.get("traefik_middlewares", [])],
+            },
+            {"object_type": "ingress"},
         )
 
     def _edge(
