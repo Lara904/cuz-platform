@@ -33,6 +33,14 @@ class CuzNode(BaseModel):
     attributes: dict[str, Any] = {}
     tags: dict[str, str] = {}
 
+    # P3.2 : embedding texte (sentence-transformers all-MiniLM-L6-v2, 384-dim),
+    # calculé par un job batch séparé (packages/ml/features/compute_node_features.py),
+    # JAMAIS par GraphWriter (chemin d'ingestion temps réel, packages/graph/writer.py
+    # n'écrit jamais ce champ — cf. packages/graph/embedding_writer.py). None tant
+    # que le job n'est pas passé sur ce nœud : jamais un vecteur de zéros par défaut,
+    # qui serait indiscernable d'un embedding réellement calculé pour DOMINANT (P3.3).
+    embedding: list[float] | None = None
+
     @field_validator("confidence_score", "freshness_score")
     @classmethod
     def validate_score(cls, v: float) -> float:
