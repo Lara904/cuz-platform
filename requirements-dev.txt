@@ -38,3 +38,10 @@ networkx>=3.0
 # nœuds. Télécharge le modèle all-MiniLM-L6-v2 (~90 Mo) depuis HuggingFace Hub
 # au premier appel, puis mis en cache localement (~/.cache/huggingface).
 sentence-transformers>=3.0
+# Entraînement DOMINANT (P3.3, packages/ml/anomaly/) : on réutilise directement
+# pygod.nn.dominant.DOMINANTBase (zéro ré-implémentation du modèle), jamais
+# pygod.detector.DOMINANT.fit() -- vérifié réellement incompatible avec
+# torch==2.15.0+cpu (NeighborLoader exige pyg-lib/torch-sparse, aucune roue
+# précompilée publiée pour cette version de torch, cf. docstring de
+# train_dominant.py et DEC-039 dans decision.md).
+pygod>=1.1.0
