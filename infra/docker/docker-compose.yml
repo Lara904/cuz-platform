@@ -117,6 +117,26 @@ services:
       PORT: "9100"
     restart: unless-stopped
 
+  # Stockage objet de la plateforme CUz (P3.4 : modèles GNN versionnés).
+  # Distinct d'acme-minio (le SI AcmeCorp SCANNÉ, dont le connecteur MinIO ingère
+  # tous les buckets) -- cf. packages/ml/retraining/object_store.py.
+  model-store:
+    image: minio/minio:latest
+    container_name: cuz-model-store
+    command: server /data --console-address ":9001"
+    ports:
+      - "9002:9000"
+      - "9003:9001"
+    environment:
+      MINIO_ROOT_USER: ${CUZ_MODEL_STORE_ACCESS_KEY:-cuzmodels}
+      MINIO_ROOT_PASSWORD: ${CUZ_MODEL_STORE_SECRET_KEY:-CuzModelStorePass123}
+    volumes:
+      - model_store_data:/data
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://localhost:9000/minio/health/live']
+      interval: 10s
+      retries: 5
+
 # ── AcmeCorp services ──────────────────────────────────────────
 
   minio:
@@ -159,6 +179,7 @@ volumes:
   qdrant_data:
   minio_data:
   gitea_data:
+  model_store_data:
 
 networks:
   default:

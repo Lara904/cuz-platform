@@ -76,6 +76,15 @@ class DominantResult:
     loss_history: list[
         float
     ]  # une valeur par epoch -- vérifiable (perte décroissante), pas juste la dernière
+    # P3.4 (ajout pur, défauts None/0 : aucun appelant P3.3 n'est affecté) : poids
+    # du modèle entraîné + hyperparamètres nécessaires à sa reconstruction, pour
+    # la sauvegarde versionnée (packages/ml/retraining/model_registry.py). Avant
+    # P3.4, le modèle était jeté en fin de fonction -- seul le score survivait.
+    model_state: dict[str, torch.Tensor] | None = None
+    in_dim: int = 0
+    hid_dim: int = 0
+    num_layers: int = 0
+    dropout: float = 0.0
 
 
 def resolve_gpu_index(*, force_cpu: bool = False) -> int:
@@ -169,4 +178,9 @@ def train_dominant(
         embeddings=model.emb.detach().cpu(),
         final_loss=loss_history[-1],
         loss_history=loss_history,
+        model_state={k: v.detach().cpu().clone() for k, v in model.state_dict().items()},
+        in_dim=int(data.x.shape[1]),
+        hid_dim=hid_dim,
+        num_layers=num_layers,
+        dropout=dropout,
     )
