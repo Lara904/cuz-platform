@@ -162,7 +162,11 @@ def reconcile_presence(
     for ids, ext in seen_by_source.values():
         all_ids |= ids
         all_ext |= ext
-    params = {"t": tenant_id, "seen_ids": sorted(all_ids), "seen_ext": sorted(all_ext)}
+    params: dict[str, Any] = {
+        "t": tenant_id,
+        "seen_ids": sorted(all_ids),
+        "seen_ext": sorted(all_ext),
+    }
 
     # 1. Garde-fou par source : une source qui ne renvoie plus qu'une fraction de ce
     #    qu'elle connaissait n'a pas « réussi » au sens de la présence.
