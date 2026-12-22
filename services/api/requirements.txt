@@ -27,3 +27,6 @@ neo4j>=5.0
 python-dotenv>=1.0
 splink>=5.0
 pandas>=2.2
+# Registre des modèles GNN versionnés (P3.4, routers/ml_models.py) -- lecture des
+# manifests dans le stockage objet S3/MinIO ; torch n'est PAS requis côté API.
+minio>=7.2

@@ -29,6 +29,7 @@ from services.api.routers import (
     findings,
     graph,
     health,
+    ml_models,
     tenant_onboarding,
     tenants,
     webhooks,
@@ -110,6 +111,7 @@ app.include_router(entity_resolution.router)
 app.include_router(webhooks.router)
 app.include_router(audit.router)
 app.include_router(dora_compliance.router)
+app.include_router(ml_models.router)
 
 
 @app.get("/", tags=["root"])
