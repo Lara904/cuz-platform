@@ -26,13 +26,18 @@ logger = logging.getLogger(__name__)
 WRITE_EMBEDDINGS_CYPHER = """
 UNWIND $rows AS row
 MATCH (n:CuzNode {tenant_id: $tenant_id, id: row.id})
-SET n.embedding = row.embedding
+SET n.embedding = row.embedding,
+    n.embedding_card_hash = coalesce(row.card_hash, n.embedding_card_hash)
 RETURN row.id AS id
 """
 
 
 def write_embeddings_batch(
-    session: Session, tenant_id: str, embeddings_by_id: dict[str, list[float]]
+    session: Session,
+    tenant_id: str,
+    embeddings_by_id: dict[str, list[float]],
+    *,
+    card_hashes: dict[str, str] | None = None,
 ) -> tuple[int, list[str]]:
     """Écrit `embedding` sur les nœuds existants du tenant. Retourne
     (nombre écrit, ids non trouvés dans Neo4j -- ex. nœud supprimé entre temps).
@@ -44,7 +49,13 @@ def write_embeddings_batch(
         return 0, []
 
     rows: list[dict[str, Any]] = [
-        {"id": node_id, "embedding": vector} for node_id, vector in embeddings_by_id.items()
+        {
+            "id": node_id,
+            "embedding": vector,
+            # P3.5 : hash de la carte texte source, pour ne réencoder que les nœuds modifiés
+            "card_hash": (card_hashes or {}).get(node_id),
+        }
+        for node_id, vector in embeddings_by_id.items()
     ]
     result = session.run(WRITE_EMBEDDINGS_CYPHER, tenant_id=tenant_id, rows=rows)
     written_ids = {record["id"] for record in result}

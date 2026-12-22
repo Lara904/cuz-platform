@@ -35,3 +35,16 @@ subjects:
 - kind: ServiceAccount
   name: cuz-reader
   namespace: cuz-acmecorp
+---
+# Jeton PERMANENT du ServiceAccount cuz-reader (lecture seule, cf. ClusterRole ci-dessus).
+# Sans ce Secret, le jeton venait de `kubectl create token`, qui expire au bout d'1 h par
+# défaut : cause des 401 récurrents du connecteur Kubernetes (DEC-005 point 4, DEC-045,
+# et de nouveau le 22/12). Kubernetes remplit lui-même le champ `token` de ce Secret.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: cuz-reader-token
+  namespace: cuz-acmecorp
+  annotations:
+    kubernetes.io/service-account.name: cuz-reader
+type: kubernetes.io/service-account-token

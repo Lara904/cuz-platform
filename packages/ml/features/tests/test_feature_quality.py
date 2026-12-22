@@ -22,6 +22,7 @@ from packages.ml.features.node_features import (
     TEXT_EMBEDDING_DIM,
     assemble_feature_matrix,
 )
+from packages.ml.features.numeric_features import NUMERIC_FEATURE_NAMES
 from packages.ml.features.text_card import build_node_text_card
 
 SEVEN_PRINCIPAL_NODE_TYPES = [
@@ -125,7 +126,11 @@ def test_full_393_dim_feature_matrix_has_no_constant_column_across_seven_types()
 
     stds = matrix.std(axis=0)
 
-    numeric_block_stds = stds[TEXT_EMBEDDING_DIM:]
+    # P3.5 : seules les 9 dims numériques universelles. Les 19 drapeaux de sécurité qui
+    # suivent valent légitimement 0 (inconnu) partout quand aucun nœud du jeu ne porte
+    # l'attribut (ex. aucun certificat) : absence de donnée, pas défaut du pipeline.
+    # Leur variation est testée à part (test_real_features.py).
+    numeric_block_stds = stds[TEXT_EMBEDDING_DIM : TEXT_EMBEDDING_DIM + len(NUMERIC_FEATURE_NAMES)]
     constant_numeric = np.where(numeric_block_stds == 0.0)[0]
     assert len(constant_numeric) == 0, (
         f"feature(s) numérique(s) universelle(s) constante(s) (indices {constant_numeric.tolist()} "

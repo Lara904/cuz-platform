@@ -38,3 +38,7 @@ CLAUDE.md
 Doc_dev/
 scripts/seed_extra.py
 docs/cbom-export.json
+
+# Fichiers locaux générés (Celery beat, revue GNN)
+celerybeat-schedule*
+gnn_review*.csv

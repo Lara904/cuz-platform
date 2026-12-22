@@ -36,9 +36,15 @@ from neo4j import Session
 
 from packages.detection.models import Finding, Severity
 from packages.ml.anomaly.evaluate import compute_auc_roc, node_ids_with_known_findings
+from packages.ml.anomaly.latent_neighbors import latent_nearest_neighbors
 from packages.ml.anomaly.train_dominant import DEFAULT_EPOCHS, DominantResult, train_dominant
 from packages.ml.anomaly.train_on_tenant import reconstruct_node_id_order
-from packages.ml.export.pyg_export import TenantExportResult, export_tenant_graph, fetch_nodes
+from packages.ml.export.pyg_export import (
+    FeatureSet,
+    TenantExportResult,
+    export_tenant_graph,
+    fetch_nodes,
+)
 from packages.ml.retraining.model_registry import ModelRegistry, ModelVersion, new_version_id
 from packages.ml.retraining.retrain_policy import RetrainDecision, decide_retrain
 
@@ -47,6 +53,15 @@ logger = logging.getLogger(__name__)
 # Même filtre que la mesure de référence P3.3 (DEC-042/043/045) : sans lui, 60 %
 # des nœuds ont un finding et l'AUC-ROC ne veut rien dire.
 DEFAULT_AUC_MIN_SEVERITY: Severity = "HIGH"
+
+# P3.5 : le vrai vecteur (393 dims, attributs de sécurité inclus) et AUCUN nœud
+# synthétique. Les cartes texte synthétiques (« SYNTHETIC-NETWORK-00042 », sans
+# attribut) n'ont rien de commun avec un SI réel : à 16 synthétiques pour 1 réel
+# (AcmeCorp), le modèle apprendrait la « normalité » du faux graphe. Le seuil
+# >5000 nœuds du plan était un critère de volumétrie de l'export (P3.1), pas un
+# besoin du modèle ; un grand SI le dépasse de toute façon avec ses propres nœuds.
+DEFAULT_FEATURES: FeatureSet = "real"
+DEFAULT_SYNTHETIC_NODES = 0
 
 COUNT_REAL_GRAPH_CYPHER = """
 MATCH (n:CuzNode {tenant_id: $tenant_id})
@@ -92,15 +107,22 @@ def run_retrain(
     real_node_ids_fn: Callable[[str], set[str]] | None = None,
     findings_fn: Callable[[str], list[Finding]] | None = None,
     train_fn: Callable[..., DominantResult] = train_dominant,
+    features: FeatureSet = DEFAULT_FEATURES,
+    synthetic_n_nodes: int = DEFAULT_SYNTHETIC_NODES,
     **train_kwargs: Any,
 ) -> RetrainOutcome:
     """Les `*_fn` sont injectables (tests sans Neo4j) ; sinon dérivés de `session`."""
+    export_fn_is_default = export_fn is None
     if count_fn is None or export_fn is None or real_node_ids_fn is None:
         if session is None:
             raise ValueError("run_retrain: `session` requis si les *_fn ne sont pas tous fournis")
         neo = session
         count_fn = count_fn or (lambda t: count_real_graph(neo, t))
-        export_fn = export_fn or (lambda t: export_tenant_graph(neo, t))
+        export_fn = export_fn or (
+            lambda t: export_tenant_graph(
+                neo, t, features=features, synthetic_n_nodes=synthetic_n_nodes
+            )
+        )
         real_node_ids_fn = real_node_ids_fn or (lambda t: {n.id for n in fetch_nodes(neo, t)})
     if findings_fn is None:
 
@@ -186,8 +208,15 @@ def run_retrain(
         auc_min_severity=auc_min_severity,
         evaluation_error=evaluation_error,
         training_seconds=round(elapsed, 2),
+        extra={
+            "features": features if export_fn_is_default else "injected",
+            "block_count": result.block_count,
+            "cut_edge_fraction": result.cut_edge_fraction,
+        },
     )
-    registry.save_version(version, result.model_state, scores)
+    # P3.5 : 5 voisins latents par nœud réel, stockés avec la version (lus par la détection)
+    neighbors = latent_nearest_neighbors(result.embeddings, all_ids, set(scores))
+    registry.save_version(version, result.model_state, scores, neighbors)
     outcome.version = version
 
     if min_auc_roc is not None and (auc_roc is None or auc_roc < min_auc_roc):

@@ -45,6 +45,9 @@ disponible au runtime, sans jamais supposer un GPU présent.
 """
 
 import math
+import os
+import random
+from collections import deque
 from dataclasses import dataclass
 
 import torch
@@ -85,6 +88,9 @@ class DominantResult:
     hid_dim: int = 0
     num_layers: int = 0
     dropout: float = 0.0
+    # P3.5 : entraînement par blocs (graphe > max_block_nodes). 1 = pleine-batch.
+    block_count: int = 1
+    cut_edge_fraction: float = 0.0  # part des arêtes coupées entre blocs (ignorées)
 
 
 def resolve_gpu_index(*, force_cpu: bool = False) -> int:
@@ -106,6 +112,48 @@ def recommended_max_nodes_for_dense_adjacency(available_ram_gb: float = 4.0) -> 
     return int(math.sqrt(bytes_available / 4))
 
 
+DEFAULT_MAX_BLOCK_NODES = 8192  # adjacence dense d'un bloc : 8192² x 4 o = 256 Mo
+
+
+def max_block_nodes_from_env() -> int:
+    raw = os.getenv("CUZ_GNN_MAX_BLOCK_NODES")
+    return int(raw) if raw else DEFAULT_MAX_BLOCK_NODES
+
+
+def partition_bfs_blocks(
+    edge_index: torch.Tensor, num_nodes: int, block_size: int
+) -> list[list[int]]:
+    """Découpe le graphe en blocs de <= block_size nœuds par parcours en largeur :
+    des voisins tombent dans le même bloc, ce qui limite les arêtes coupées.
+    Déterministe (ordre des indices). Chaque nœud appartient à exactement un bloc."""
+    adjacency: list[list[int]] = [[] for _ in range(num_nodes)]
+    for u, v in edge_index.t().tolist():
+        if u != v:
+            adjacency[u].append(v)
+            adjacency[v].append(u)
+    assigned = [False] * num_nodes
+    blocks: list[list[int]] = []
+    current: list[int] = []
+    for root in range(num_nodes):
+        if assigned[root]:
+            continue
+        queue = deque([root])
+        assigned[root] = True
+        while queue:
+            node = queue.popleft()
+            current.append(node)
+            if len(current) == block_size:
+                blocks.append(current)
+                current = []
+            for nb in adjacency[node]:
+                if not assigned[nb]:
+                    assigned[nb] = True
+                    queue.append(nb)
+    if current:
+        blocks.append(current)
+    return blocks
+
+
 def train_dominant(
     data: Data,
     *,
@@ -116,6 +164,8 @@ def train_dominant(
     weight: float = DEFAULT_WEIGHT,
     dropout: float = 0.0,
     gpu_index: int | None = None,
+    max_block_nodes: int | None = None,
+    seed: int = 0,
 ) -> DominantResult:
     """Boucle d'entraînement pleine-batch de DOMINANTBase sur `data` (graphe
     homogène, `data.x`/`data.edge_index` -- cf. to_homogeneous_for_dominant).
@@ -129,6 +179,25 @@ def train_dominant(
         raise ValueError(
             "train_dominant: graphe vide (0 nœud) -- rien à entraîner. "
             "Vérifier l'export en amont (packages/ml/export/pyg_export.py)."
+        )
+
+    # Reproductibilité (P3.5) : même graphe + même graine -> même modèle. Sans ça,
+    # l'initialisation aléatoire des poids faisait varier le classement des anomalies
+    # d'un réentraînement à l'autre sur un petit graphe (constaté sur mini-AcmeCorp).
+    torch.manual_seed(seed)
+    block_size = max_block_nodes or max_block_nodes_from_env()
+    if data.x.shape[0] > block_size:
+        return _train_dominant_blocks(
+            data,
+            block_size=block_size,
+            hid_dim=hid_dim,
+            num_layers=num_layers,
+            epochs=epochs,
+            lr=lr,
+            weight=weight,
+            dropout=dropout,
+            gpu_index=gpu_index,
+            seed=seed,
         )
 
     resolved_gpu = resolve_gpu_index() if gpu_index is None else gpu_index
@@ -183,4 +252,105 @@ def train_dominant(
         hid_dim=hid_dim,
         num_layers=num_layers,
         dropout=dropout,
+    )
+
+
+def _train_dominant_blocks(
+    data: Data,
+    *,
+    block_size: int,
+    hid_dim: int,
+    num_layers: int,
+    epochs: int,
+    lr: float,
+    weight: float,
+    dropout: float,
+    gpu_index: int | None,
+    seed: int,
+) -> DominantResult:
+    """P3.5 : DOMINANT sur un graphe trop grand pour une adjacence dense N x N.
+
+    Même modèle (un seul jeu de poids), entraîné bloc par bloc (principe de
+    Cluster-GCN) : chaque bloc est un sous-graphe induit de <= block_size nœuds,
+    son adjacence dense ne coûte que block_size² flottants. À chaque epoch, les
+    blocs sont parcourus dans un ordre mélangé (graine fixe), un pas d'optimisation
+    par bloc. Scores et embeddings sont calculés bloc par bloc dans le même espace
+    latent, puis remis dans l'ordre d'origine.
+
+    Limite assumée : les arêtes entre deux blocs sont ignorées (le BFS les limite ;
+    leur part est rapportée dans `cut_edge_fraction`)."""
+    from torch_geometric.utils import subgraph
+
+    resolved_gpu = resolve_gpu_index() if gpu_index is None else gpu_index
+    device = torch.device(f"cuda:{resolved_gpu}" if resolved_gpu >= 0 else "cpu")
+    num_nodes = int(data.x.shape[0])
+    edge_index = (
+        data.edge_index if data.edge_index is not None else torch.empty(2, 0, dtype=torch.long)
+    ).cpu()
+    blocks = partition_bfs_blocks(edge_index, num_nodes, block_size)
+
+    block_data: list[tuple[torch.Tensor, torch.Tensor]] = []
+    kept_edges = 0
+    for nodes in blocks:
+        idx = torch.tensor(nodes, dtype=torch.long)
+        sub_ei, _ = subgraph(idx, edge_index, relabel_nodes=True, num_nodes=num_nodes)
+        kept_edges += int(sub_ei.shape[1])
+        block_data.append((idx, sub_ei))
+    total_edges = int(edge_index.shape[1])
+    cut_fraction = 1.0 - kept_edges / total_edges if total_edges else 0.0
+
+    model = DOMINANTBase(
+        in_dim=data.x.shape[1], hid_dim=hid_dim, num_layers=num_layers, dropout=dropout
+    ).to(device)
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr)
+    rng = random.Random(seed)
+    x_all = data.x
+
+    def _block(i: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        idx, sub_ei = block_data[i]
+        x = x_all[idx].to(device)
+        ei = sub_ei.to(device)
+        s = to_dense_adj(ei, max_num_nodes=len(idx))[0]
+        return x, ei, s
+
+    loss_history: list[float] = []
+    model.train()
+    order = list(range(len(blocks)))
+    for _ in range(epochs):
+        rng.shuffle(order)
+        epoch_loss, epoch_nodes = 0.0, 0
+        for i in order:
+            x, ei, s = _block(i)
+            optimizer.zero_grad()
+            x_, s_ = model(x, ei)
+            loss = torch.mean(double_recon_loss(x, x_, s, s_, weight))
+            loss.backward()  # type: ignore[no-untyped-call]
+            optimizer.step()
+            epoch_loss += loss.item() * len(block_data[i][0])
+            epoch_nodes += len(block_data[i][0])
+        loss_history.append(epoch_loss / epoch_nodes)
+
+    scores = torch.empty(num_nodes)
+    embeddings = torch.empty(num_nodes, hid_dim)
+    model.eval()
+    with torch.no_grad():
+        for i in range(len(blocks)):
+            idx = block_data[i][0]
+            x, ei, s = _block(i)
+            x_, s_ = model(x, ei)
+            scores[idx] = double_recon_loss(x, x_, s, s_, weight).detach().cpu()
+            embeddings[idx] = model.emb.detach().cpu()
+
+    return DominantResult(
+        anomaly_scores=scores,
+        embeddings=embeddings,
+        final_loss=loss_history[-1],
+        loss_history=loss_history,
+        model_state={k: v.detach().cpu().clone() for k, v in model.state_dict().items()},
+        in_dim=int(data.x.shape[1]),
+        hid_dim=hid_dim,
+        num_layers=num_layers,
+        dropout=dropout,
+        block_count=len(blocks),
+        cut_edge_fraction=round(cut_fraction, 4),
     )
