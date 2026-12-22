@@ -44,6 +44,8 @@ def _runner(monkeypatch, rules: list[Any], opa: Any) -> DetectionRunner:
         runner_module.Neo4jClient, "get_driver", lambda: SimpleNamespace(session=_Session)
     )
     monkeypatch.setattr(runner_module, "ALL_RULE_MODULES", [SimpleNamespace(RULES=rules)])
+    # Hermétique : indépendant d'un CUZ_MODEL_STORE présent dans le .env local (P3.5)
+    monkeypatch.setattr(runner_module, "_gnn_registry", lambda: None)
     runner = DetectionRunner()
     monkeypatch.setattr(runner, "run_opa", opa)
     return runner

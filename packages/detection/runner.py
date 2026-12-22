@@ -1,11 +1,13 @@
 # packages/detection/runner.py
 import json
 import logging
+import os
 from dataclasses import dataclass
 from typing import Any
 
 from packages.connectors.cloud_detection.mapper import deduplicate_against_cypher_findings
 from packages.detection.dedup import deduplicate
+from packages.detection.gnn_anomalies import GraphNodeInfo, scores_to_findings
 from packages.detection.models import Finding
 from packages.detection.opa_client import OPAClient, OPAError
 from packages.detection.rules import (
@@ -57,6 +59,11 @@ class DetectionRunner:
             findings.extend(e.partial_findings)  # ce qu'OPA a produit avant l'échec n'est pas perdu
             errors.append(f"OPA : {e.summary}")
         findings.extend(self.run_cloud_alerts(tenant_id, {f.rule_id for f in findings}))
+        try:
+            findings.extend(self.run_gnn_anomalies(tenant_id))
+        except Exception as e:
+            logger.error("tenant=%s détection GNN dégradée : %s", tenant_id, e)
+            errors.append("GNN : modèle ou stockage des modèles indisponible")
         self._fill_confidence(tenant_id, findings)
         return deduplicate(findings), errors
 
@@ -110,6 +117,40 @@ class DetectionRunner:
             )
         return findings
 
+    def run_gnn_anomalies(self, tenant_id: str) -> list[Finding]:
+        """P3.5 : findings ANOMALY-GNN-* depuis la version de modèle SERVIE (registre P3.4).
+
+        Désactivé (aucun finding, aucune erreur) tant que CUZ_MODEL_STORE n'est pas configuré :
+        c'est un choix de déploiement, pas une panne. Configuré mais inaccessible -> exception,
+        remontée en erreur par run_all_with_status. Aucune version servie (tenant jamais
+        entraîné) -> aucun finding, normal. Aucun import torch : lecture JSON seule."""
+        registry = _gnn_registry()
+        if registry is None:
+            return []
+        artifacts = registry.load_detection_artifacts(tenant_id)
+        if artifacts is None:
+            return []
+        with self.driver.session() as session:
+            rows = session.run(
+                "MATCH (n:CuzNode {tenant_id: $t}) WHERE n.id IN $ids "
+                "RETURN n.id AS id, n.name AS name, n.node_type AS node_type",
+                t=tenant_id,
+                ids=sorted(artifacts.scores),
+            ).data()
+        nodes = {
+            r["id"]: GraphNodeInfo(id=r["id"], name=r["name"] or r["id"], node_type=r["node_type"])
+            for r in rows
+            if r.get("node_type")
+        }
+        return scores_to_findings(
+            tenant_id,
+            artifacts.scores,
+            nodes,
+            neighbors=artifacts.neighbors,
+            model_version_id=artifacts.version.version_id,
+            model_trained_at=artifacts.version.created_at,
+        )
+
     def run_opa(self, tenant_id: str) -> list[Finding]:
         """Évalue les policies OPA sur tous les nœuds du tenant."""
         with self.driver.session() as session:
@@ -133,6 +174,16 @@ class DetectionRunner:
             for r in rows
         ]
         return OPAClient().evaluate_nodes(nodes)
+
+
+def _gnn_registry() -> Any:
+    """Registre des modèles GNN, ou None si CUZ_MODEL_STORE n'est pas configuré."""
+    if not os.getenv("CUZ_MODEL_STORE"):
+        return None
+    from packages.ml.retraining.model_registry import ModelRegistry
+    from packages.ml.retraining.object_store import object_store_from_env
+
+    return ModelRegistry(object_store_from_env())
 
 
 @dataclass(frozen=True)

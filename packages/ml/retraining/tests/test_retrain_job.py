@@ -178,3 +178,14 @@ def test_evaluation_failure_is_recorded_not_swallowed(registry):
 def test_session_required_without_injected_functions(registry):
     with pytest.raises(ValueError):
         run_retrain(TENANT, registry)
+
+
+def test_retrain_persists_latent_neighbors_for_detection(registry):
+    """P3.5 : chaque version porte ses voisins latents, lisibles sans torch."""
+    run_retrain(TENANT, registry, now=T0, **_deps())
+    artifacts = registry.load_detection_artifacts(TENANT)
+    real = {n.id for n in REAL}
+    assert set(artifacts.neighbors) == real
+    for node_id, near in artifacts.neighbors.items():
+        assert len(near) == 5
+        assert all(n["id"] in real and n["id"] != node_id for n in near)

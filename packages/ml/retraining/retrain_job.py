@@ -36,6 +36,7 @@ from neo4j import Session
 
 from packages.detection.models import Finding, Severity
 from packages.ml.anomaly.evaluate import compute_auc_roc, node_ids_with_known_findings
+from packages.ml.anomaly.latent_neighbors import latent_nearest_neighbors
 from packages.ml.anomaly.train_dominant import DEFAULT_EPOCHS, DominantResult, train_dominant
 from packages.ml.anomaly.train_on_tenant import reconstruct_node_id_order
 from packages.ml.export.pyg_export import TenantExportResult, export_tenant_graph, fetch_nodes
@@ -187,7 +188,9 @@ def run_retrain(
         evaluation_error=evaluation_error,
         training_seconds=round(elapsed, 2),
     )
-    registry.save_version(version, result.model_state, scores)
+    # P3.5 : 5 voisins latents par nœud réel, stockés avec la version (lus par la détection)
+    neighbors = latent_nearest_neighbors(result.embeddings, all_ids, set(scores))
+    registry.save_version(version, result.model_state, scores, neighbors)
     outcome.version = version
 
     if min_auc_roc is not None and (auc_roc is None or auc_roc < min_auc_roc):

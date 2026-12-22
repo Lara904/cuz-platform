@@ -71,6 +71,10 @@ def node_ids_with_known_findings(
     ids: set[str] = set()
     min_rank = _SEVERITY_ORDER[min_severity] if min_severity is not None else None
     for finding in findings:
+        # P3.5 : les findings ANOMALY-GNN-* sont produits PAR le modèle évalué ;
+        # les compter comme vérité terrain rendrait l'AUC-ROC circulaire.
+        if finding.rule_id.startswith("ANOMALY-GNN-"):
+            continue
         if min_rank is not None and _SEVERITY_ORDER[finding.severity] < min_rank:
             continue
         ids.update(finding.affected_nodes)

@@ -5,6 +5,7 @@ Organisation des objets (une version = un préfixe immuable, jamais réécrit) :
 
     models/{tenant_id}/versions/{version_id}/model.pt       poids (state_dict)
     models/{tenant_id}/versions/{version_id}/scores.json    scores des nœuds RÉELS
+    models/{tenant_id}/versions/{version_id}/neighbors.json 5 voisins latents par nœud réel (P3.5)
     models/{tenant_id}/versions/{version_id}/manifest.json  métadonnées -- écrit EN DERNIER
     models/{tenant_id}/CURRENT.json                         pointeur vers la version servie
 
@@ -78,6 +79,15 @@ class ModelVersion(BaseModel):  # type: ignore[misc, unused-ignore]
         return self.real_node_count + self.real_edge_count
 
 
+class DetectionArtifacts(BaseModel):  # type: ignore[misc, unused-ignore]
+    """Ce dont la détection (P3.5) a besoin, sans torch : scores bruts et voisins
+    latents de la version servie. `neighbors` vide pour une version antérieure à P3.5."""
+
+    version: ModelVersion
+    scores: dict[str, float]
+    neighbors: dict[str, list[dict[str, Any]]]
+
+
 class LoadedModel(BaseModel):  # type: ignore[misc, unused-ignore]
     model_config = {"arbitrary_types_allowed": True}
 
@@ -131,6 +141,7 @@ class ModelRegistry:
         version: ModelVersion,
         model_state: dict[str, torch.Tensor],
         scores: dict[str, float],
+        neighbors: dict[str, list[dict[str, Any]]] | None = None,
     ) -> ModelVersion:
         """Écrit une version complète. N'en fait PAS la version servie (cf. promote)."""
         import torch
@@ -144,6 +155,10 @@ class ModelRegistry:
         torch.save(model_state, buf)
         self.store.put_bytes(prefix + "model.pt", buf.getvalue())
         self.store.put_bytes(prefix + "scores.json", json.dumps(scores, sort_keys=True).encode())
+        if neighbors is not None:
+            self.store.put_bytes(
+                prefix + "neighbors.json", json.dumps(neighbors, sort_keys=True).encode()
+            )
         # EN DERNIER : marque la version comme complète
         self.store.put_bytes(prefix + "manifest.json", version.model_dump_json(indent=2).encode())
         return version
@@ -184,6 +199,24 @@ class ModelRegistry:
     def current(self, tenant_id: str) -> ModelVersion | None:
         version_id = self.current_version_id(tenant_id)
         return None if version_id is None else self.get_version(tenant_id, version_id)
+
+    def load_detection_artifacts(self, tenant_id: str) -> DetectionArtifacts | None:
+        """Scores + voisins de la version SERVIE, lus en JSON (aucun import torch).
+        None si le tenant n'a encore aucune version servie."""
+        version_id = self.current_version_id(tenant_id)
+        if version_id is None:
+            return None
+        version = self.get_version(tenant_id, version_id)
+        prefix = self._version_prefix(tenant_id, version_id)
+        scores_raw = self.store.get_bytes(prefix + "scores.json")
+        if scores_raw is None:
+            raise VersionNotFoundError(f"{tenant_id}/{version_id} : scores.json manquant")
+        neighbors_raw = self.store.get_bytes(prefix + "neighbors.json")
+        return DetectionArtifacts(
+            version=version,
+            scores=json.loads(scores_raw),
+            neighbors=json.loads(neighbors_raw) if neighbors_raw is not None else {},
+        )
 
     def load(self, tenant_id: str, version_id: str | None = None) -> LoadedModel:
         """Charge une version (défaut : la version servie) -- modèle reconstruit en eval()."""
