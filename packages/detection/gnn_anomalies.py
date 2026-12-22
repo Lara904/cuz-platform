@@ -21,7 +21,15 @@ Méthode retenue, indépendante de la taille du graphe :
 4. chaque nœud est comparé à ses PAIRS de même NodeType (estimateur « intra-type »)
    dès que le type compte >= 30 nœuds ; en dessous, au tenant entier (une médiane
    sur moins de ~30 valeurs n'est pas fiable : seuil 8 mesuré -> 21 fausses alertes
-   sur graphe sain). Limite : sur un petit SI, un petit type peut ressortir en bloc ;
+   sur graphe sain) ;
+4 bis. petit type décalé EN BLOC (2 à 29 nœuds) : si son membre TYPIQUE est lui-même
+   atypique (médiane des z du type > seuil MEDIUM), c'est le type qui est décalé
+   (ex. 3 processus métier déclarés à la main), pas ses nœuds. Ses z sont recentrés
+   sur sa médiane : seul un nœud qui sort AUSSI de son propre type reste signalé.
+   Aucun ratio ni nombre minimal de nœuds signalés : un nœud seul dans son type
+   (aucun pair) n'est jamais recentré. Mesuré (mini-AcmeCorp x10, graphes 50-6361) :
+   97 -> 12 fausses alertes, 0 vraie anomalie isolée perdue (une règle « la moitié
+   du type signalée » en perdait 3, toutes seules dans leur type) ;
 5. seuils : z > 3.5 -> HIGH (seuil standard d'Iglewicz & Hoaglin), z > 2.5 -> MEDIUM.
 Le nombre de findings suit le nombre de nœuds réellement atypiques, pas la taille
 du SI ni un pourcentage fixe : 0 finding sur un graphe sain, de 50 à 6361 nœuds.
@@ -43,6 +51,7 @@ dédiée (degré atypique pour son NodeType), pas du GNN.
 
 from __future__ import annotations
 
+import logging
 import math
 import os
 from dataclasses import dataclass, field
@@ -50,6 +59,8 @@ from datetime import datetime
 from typing import Any
 
 from packages.detection.models import Finding, Severity
+
+logger = logging.getLogger(__name__)
 
 RULE_PREFIX = "ANOMALY-GNN-"
 HIGH_Z = 3.5
@@ -167,6 +178,33 @@ def degree_adjusted_zscores(
     return _robust_z(residuals) or {}
 
 
+def recenter_shifted_small_types(
+    z: dict[str, float],
+    groups: dict[str, str],
+    *,
+    min_group: int = MIN_PEER_GROUP,
+    threshold: float = MEDIUM_Z,
+) -> tuple[dict[str, float], list[str]]:
+    """Recentre les petits types (2 <= n < min_group) dont le membre typique est déjà
+    au-dessus du seuil : le décalage vient du type, pas du nœud. Renvoie (z, types
+    recentrés). Les grands types sont déjà comparés à leurs pairs ; un type d'un seul
+    nœud n'a pas de pair et reste comparé au tenant."""
+    members: dict[str, list[str]] = {}
+    for nid in z:
+        members.setdefault(groups.get(nid, ""), []).append(nid)
+    out = dict(z)
+    shifted: list[str] = []
+    for node_type, ids in sorted(members.items()):
+        if not 2 <= len(ids) < min_group:
+            continue
+        typical = _median([z[i] for i in ids])
+        if typical > threshold:
+            shifted.append(node_type)
+            for i in ids:
+                out[i] = z[i] - typical
+    return out, shifted
+
+
 def severity_for(z: float) -> Severity | None:
     if z > HIGH_Z:
         return "HIGH"
@@ -207,10 +245,18 @@ def scores_to_findings(
         {nid: n.degree for nid, n in nodes.items()},
         {nid: n.node_type for nid, n in nodes.items()},
     )
+    z, shifted = recenter_shifted_small_types(z, {nid: n.node_type for nid, n in nodes.items()})
     flagged = sorted(
         ((nid, zv) for nid, zv in z.items() if severity_for(zv) is not None),
         key=lambda kv: -kv[1],
     )
+    for t in shifted:  # information, pas une erreur : journalisé, pas dans les notices
+        logger.info(
+            "GNN tenant=%s : type %s décalé en bloc (< %d nœuds), recentré sur ses pairs",
+            tenant_id,
+            t,
+            MIN_PEER_GROUP,
+        )
     notices: list[str] = []
     cap = max_findings() if limit is None else limit
     if len(flagged) > cap:

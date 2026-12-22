@@ -1,8 +1,9 @@
 """Benchmark P3.5 (DEC-047) : le GNN retrouve-t-il les scénarios plantés d'AcmeCorp ?
 
-Mini-AcmeCorp en mémoire (89 nœuds) : 40 pods + legacy-job privilégié, 30 utilisateurs
+Mini-AcmeCorp en mémoire (92 nœuds) : 40 pods + legacy-job privilégié, 30 utilisateurs
 dont diana.dev et svc-pipeline sans MFA, 10 buckets dont acmecorp-public, et un témoin
-sain au nom inhabituel (legacy-cron) qui ne doit jamais sortir. Vrai encodeur
+sain au nom inhabituel (legacy-cron) qui ne doit jamais sortir, et 3 processus
+métier manuels (petit type décalé en bloc) qui ne doivent pas sortir non plus. Vrai encodeur
 sentence-transformers (téléchargement Hugging Face au premier lancement).
 
     PYTHONPATH=. python scripts/bench/gnn_mini_acme.py SEED
@@ -141,6 +142,14 @@ public = node("acmecorp-public", NodeType.STORAGE, "minio", is_public=True, cont
 for b in buckets + [public]:
     edge(rng.choice(pods), b, EdgeType.STORES_DATA_IN)
 
+# 3 processus métier déclarés à la main (type minuscule, décalé en bloc) : ne doivent pas sortir
+bps = [
+    node(f"bp-{b}", NodeType.BUSINESS_PROCESS, "manual")
+    for b in ("paiement", "onboarding", "facturation")
+]
+for b in bps:
+    edge(b, rng.choice(pods), EdgeType.SUPPORTS)
+
 planted = {"legacy-job", "diana.dev", "svc-pipeline", "acmecorp-public"}
 degree = Counter()
 for e in edges:
@@ -160,6 +169,7 @@ def run(label, fn, dim):
     print(f"[{label}] {len(nodes)} nœuds, findings={found}")
     print(f"   plantés trouvés : {sorted(planted & {f[0] for f in found})} / {sorted(planted)}")
     print(f"   témoin legacy-cron signalé : {'legacy-cron' in {f[0] for f in found}}")
+    print(f"   processus métier signalés : {sorted(f[0] for f in found if f[0].startswith('bp-'))}")
 
 
 attach_embeddings(nodes, {})

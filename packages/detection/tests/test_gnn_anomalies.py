@@ -252,10 +252,59 @@ def test_type_with_enough_peers_is_compared_to_its_peers_not_flagged_as_a_block(
     assert [f.affected_nodes[0] for f in found] == ["bucket-3"]
 
 
-def test_small_type_falls_back_to_tenant_wide_comparison():
-    """Limite assumée (DEC-047) : sous MIN_PEER_GROUP nœuds, une médiane de type n'est
-    pas fiable (mesuré : seuil 8 -> 21 fausses alertes sur graphe sain de 361 nœuds),
-    le type est comparé au tenant entier -- un petit type décalé ressort donc en bloc."""
+def test_small_shifted_type_no_longer_comes_out_as_a_block():
+    """Ancienne limite de DEC-047 (petit type décalé -> ressort en bloc), corrigée par le
+    recentrage des petits types dont le membre typique est lui-même atypique."""
     nodes, scores = _with_shifted_type(10)
     found = scores_to_findings(TENANT, scores, nodes, model_version_id="v").findings
-    assert {f.affected_nodes[0] for f in found} == {f"bucket-{i}" for i in range(10)}
+    assert not {f.affected_nodes[0] for f in found} & {f"bucket-{i}" for i in range(10)}
+
+
+# --- Petits types décalés en bloc (ex. 3 processus métier déclarés à la main) ---
+
+
+def test_small_type_shifted_as_a_block_produces_no_finding():
+    """Cas réel AcmeCorp (22/12) : les 3 BUSINESS_PROCESS ressortaient tous, en bloc."""
+    nodes, scores = _population()
+    for i, name in enumerate(("Paiement client", "Onboarding fournisseur", "Facturation")):
+        nid = f"bp{i}"
+        nodes[nid] = GraphNodeInfo(nid, name, "BUSINESS_PROCESS", 1)
+        scores[nid] = 40.0 * (1 + 0.01 * i)  # tous très mal reconstruits, comme le type
+    res = scores_to_findings(TENANT, scores, nodes, model_version_id="v")
+    assert not [f for f in res.findings if f.rule_id == "ANOMALY-GNN-BUSINESS_PROCESS"]
+    assert res.notices == []  # information journalisée, pas une erreur de détection
+
+
+def test_node_standing_out_inside_a_shifted_small_type_is_kept():
+    nodes, scores = _population()
+    for i in range(5):
+        nid = f"sg{i}"
+        nodes[nid] = GraphNodeInfo(nid, nid, "NETWORK", 1)
+        scores[nid] = 40.0 * (1 + 0.01 * i)
+    nodes["sg-open"] = GraphNodeInfo("sg-open", "ssh_open_world", "NETWORK", 1)
+    scores["sg-open"] = 40.0 * 30  # sort aussi de son propre type
+    res = scores_to_findings(TENANT, scores, nodes, model_version_id="v")
+    flagged = {f.affected_nodes[0] for f in res.findings}
+    assert "sg-open" in flagged
+    assert not flagged & {f"sg{i}" for i in range(5)}
+
+
+def test_single_node_type_is_never_recentred():
+    """Un nœud seul dans son type n'a pas de pair : il reste comparé au tenant (aucune
+    vraie anomalie isolée perdue, contrairement à une règle « la moitié du type »)."""
+    nodes, scores = _population()
+    nodes["solo"] = GraphNodeInfo("solo", "solo", "CERTIFICATE", 1)
+    scores["solo"] = 40.0
+    res = scores_to_findings(TENANT, scores, nodes, model_version_id="v")
+    assert "solo" in {f.affected_nodes[0] for f in res.findings}
+
+
+def test_recentring_leaves_large_types_and_unshifted_small_types_untouched():
+    from packages.detection.gnn_anomalies import recenter_shifted_small_types
+
+    z = {f"a{i}": 0.1 * i for i in range(40)} | {"s0": 0.0, "s1": 3.0, "s2": 0.2}
+    groups = {k: ("BIG" if k.startswith("a") else "SMALL") for k in z}
+    z["a39"] = 9.0
+    out, shifted = recenter_shifted_small_types(z, groups)
+    assert shifted == []
+    assert out == z  # médiane du petit type (0.2) sous le seuil : rien ne change
