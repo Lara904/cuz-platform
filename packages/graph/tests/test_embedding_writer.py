@@ -51,4 +51,5 @@ def test_run_called_with_correct_tenant_and_rows_shape() -> None:
     write_embeddings_batch(session, "acmecorp", {"n1": [0.1, 0.2]})
     _, kwargs = session.run.call_args
     assert kwargs["tenant_id"] == "acmecorp"
-    assert kwargs["rows"] == [{"id": "n1", "embedding": [0.1, 0.2]}]
+    # P3.5 : card_hash None quand aucun hash n'est fourni (coalesce côté Cypher : hash existant conservé)
+    assert kwargs["rows"] == [{"id": "n1", "embedding": [0.1, 0.2], "card_hash": None}]

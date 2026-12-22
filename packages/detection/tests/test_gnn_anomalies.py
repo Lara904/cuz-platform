@@ -12,6 +12,7 @@ import pytest
 
 from packages.detection import runner as runner_module
 from packages.detection.gnn_anomalies import (
+    MIN_PEER_GROUP,
     MIN_POPULATION,
     GraphNodeInfo,
     degree_adjusted_zscores,
@@ -226,3 +227,35 @@ def test_unreachable_model_store_is_reported_not_silent(monkeypatch):
     findings, errors = runner.run_all_with_status(TENANT)
     assert errors == ["GNN : modèle ou stockage des modèles indisponible"]
     assert "refused" not in errors[0]  # aucune donnée interne dans l'erreur exposée à l'API
+
+
+def _with_shifted_type(n_type: int, shift: float = 4.0):
+    """Population saine + un type entier (STORAGE) au score décalé, sans anomalie."""
+    nodes, scores = _population(300)
+    rng = random.Random(1)
+    for i in range(n_type):
+        nid = f"bucket-{i}"
+        nodes[nid] = GraphNodeInfo(nid, nid, "STORAGE", 1)
+        scores[nid] = 0.05 * 2 * shift * math.exp(rng.uniform(-0.2, 0.2))
+    return nodes, scores
+
+
+def test_type_with_enough_peers_is_compared_to_its_peers_not_flagged_as_a_block():
+    """Mesuré sur mini-AcmeCorp : sans comparaison par type, un type entier décalé
+    ressortait en bloc. Avec >= MIN_PEER_GROUP nœuds, seul l'écart aux pairs compte."""
+    nodes, scores = _with_shifted_type(MIN_PEER_GROUP + 10)
+    found = scores_to_findings(TENANT, scores, nodes, model_version_id="v").findings
+    assert not any(f.affected_nodes[0].startswith("bucket-") for f in found)
+
+    scores["bucket-3"] *= 8  # celui-là s'écarte de SES pairs
+    found = scores_to_findings(TENANT, scores, nodes, model_version_id="v").findings
+    assert [f.affected_nodes[0] for f in found] == ["bucket-3"]
+
+
+def test_small_type_falls_back_to_tenant_wide_comparison():
+    """Limite assumée (DEC-047) : sous MIN_PEER_GROUP nœuds, une médiane de type n'est
+    pas fiable (mesuré : seuil 8 -> 21 fausses alertes sur graphe sain de 361 nœuds),
+    le type est comparé au tenant entier -- un petit type décalé ressort donc en bloc."""
+    nodes, scores = _with_shifted_type(10)
+    found = scores_to_findings(TENANT, scores, nodes, model_version_id="v").findings
+    assert {f.affected_nodes[0] for f in found} == {f"bucket-{i}" for i in range(10)}

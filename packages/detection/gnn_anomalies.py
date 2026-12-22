@@ -14,11 +14,15 @@ hub (1 à 4 findings, 0 % des anomalies injectées retrouvées).
 
 Méthode retenue, indépendante de la taille du graphe :
 1. log du score (distribution très asymétrique) ;
-2. on retire la part expliquée par le degré (régression linéaire de log(score)
-   sur log(1+degré), ajustée sur les nœuds réels du tenant) ;
+2. on retire la part expliquée par le degré (droite robuste de Theil-Sen de
+   log(score) sur log(1+degré), ajustée sur les nœuds réels du tenant) ;
 3. z-score ROBUSTE du résidu (médiane / MAD x 1.4826, Iglewicz & Hoaglin) :
    insensible aux quelques anomalies elles-mêmes, contrairement à moyenne/écart-type ;
-4. seuils : z > 3.5 -> HIGH (seuil standard d'Iglewicz & Hoaglin), z > 2.5 -> MEDIUM.
+4. chaque nœud est comparé à ses PAIRS de même NodeType (estimateur « intra-type »)
+   dès que le type compte >= 30 nœuds ; en dessous, au tenant entier (une médiane
+   sur moins de ~30 valeurs n'est pas fiable : seuil 8 mesuré -> 21 fausses alertes
+   sur graphe sain). Limite : sur un petit SI, un petit type peut ressortir en bloc ;
+5. seuils : z > 3.5 -> HIGH (seuil standard d'Iglewicz & Hoaglin), z > 2.5 -> MEDIUM.
 Le nombre de findings suit le nombre de nœuds réellement atypiques, pas la taille
 du SI ni un pourcentage fixe : 0 finding sur un graphe sain, de 50 à 6361 nœuds.
 
@@ -51,6 +55,8 @@ RULE_PREFIX = "ANOMALY-GNN-"
 HIGH_Z = 3.5
 MEDIUM_Z = 2.5
 MIN_POPULATION = 30
+# En dessous, un type n'a pas assez de pairs pour une médiane/MAD propre : repli global
+MIN_PEER_GROUP = 30  # une médiane robuste demande ~30 valeurs ; mesuré : 8 -> 21 fausses alertes
 MAD_TO_SIGMA = 1.4826
 DEFAULT_MAX_FINDINGS = 500
 
@@ -79,8 +85,53 @@ def _median(values: list[float]) -> float:
     return v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2
 
 
-def degree_adjusted_zscores(scores: dict[str, float], degrees: dict[str, int]) -> dict[str, float]:
-    """z-score robuste du log-score corrigé du log-degré. {} si non calculable."""
+THEIL_SEN_MAX_POINTS = 800  # ~320 000 paires : borne le coût sur un très grand SI
+
+
+def theil_sen(xs: list[float], ys: list[float]) -> tuple[float, float]:
+    """Droite robuste (pente = médiane des pentes entre paires de points, ordonnée =
+    médiane des y - pente.x). Résiste jusqu'à ~29 % de points aberrants -- un type
+    entier décalé ne tord pas la correction du degré, contrairement aux moindres
+    carrés (mesuré : 10 buckets décalés -> un hub signalé à tort). Sous-échantillon
+    déterministe (pas régulier) au-delà de THEIL_SEN_MAX_POINTS."""
+    n = len(xs)
+    step = max(1, n // THEIL_SEN_MAX_POINTS)
+    px, py = xs[::step], ys[::step]
+    slopes = [
+        (py[j] - py[i]) / (px[j] - px[i])
+        for i in range(len(px))
+        for j in range(i + 1, len(px))
+        if px[j] != px[i]
+    ]
+    slope = _median(slopes) if slopes else 0.0
+    intercept = _median([y - slope * x for x, y in zip(xs, ys, strict=True)])
+    return slope, intercept
+
+
+def _robust_z(values: dict[str, float]) -> dict[str, float] | None:
+    med = _median(list(values.values()))
+    spread = _median([abs(r - med) for r in values.values()]) * MAD_TO_SIGMA
+    if spread <= 0:  # plus de la moitié des valeurs identiques : repli sur l'écart absolu moyen
+        spread = sum(abs(r - med) for r in values.values()) / len(values) * 1.2533
+    if spread <= 0:
+        return None
+    return {k: (v - med) / spread for k, v in values.items()}
+
+
+def degree_adjusted_zscores(
+    scores: dict[str, float],
+    degrees: dict[str, int],
+    groups: dict[str, str] | None = None,
+    *,
+    min_group: int = MIN_PEER_GROUP,
+) -> dict[str, float]:
+    """z-score robuste du log-score corrigé du log-degré. {} si non calculable.
+
+    `groups` (id -> NodeType) : chaque nœud est comparé à ses PAIRS de même type
+    (médiane/MAD du groupe) dès que le groupe compte >= `min_group` nœuds ; sinon
+    à la population entière. Sans ça, un type minoritaire (10 buckets sur 89
+    nœuds) ressort en bloc comme « atypique » alors qu'aucun bucket ne l'est par
+    rapport aux autres buckets."""
     pts = [
         (nid, math.log(v), math.log1p(max(degrees.get(nid, 0), 0)))
         for nid, v in scores.items()
@@ -88,19 +139,32 @@ def degree_adjusted_zscores(scores: dict[str, float], degrees: dict[str, int]) -
     ]
     if len(pts) < 2:
         return {}
-    ys = [p[1] for p in pts]
-    xs = [p[2] for p in pts]
-    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
-    sxx = sum((x - mx) ** 2 for x in xs)
-    slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys, strict=True)) / sxx if sxx else 0.0
-    residuals = {nid: y - (my + slope * (x - mx)) for nid, y, x in pts}
-    med = _median(list(residuals.values()))
-    spread = _median([abs(r - med) for r in residuals.values()]) * MAD_TO_SIGMA
-    if spread <= 0:  # plus de la moitié des résidus identiques : repli sur l'écart absolu moyen
-        spread = sum(abs(r - med) for r in residuals.values()) / len(residuals) * 1.2533
-    if spread <= 0:
-        return {}
-    return {nid: (r - med) / spread for nid, r in residuals.items()}
+
+    # 1-2. Correction du degré par l'estimateur « intra-type » (effets fixes) :
+    #    log(score) ET log(1+degré) sont centrés sur la médiane de leur NodeType
+    #    (groupe >= min_group, sinon médiane du tenant), puis la pente score/degré
+    #    est estimée sur ces valeurs centrées (Theil-Sen, robuste). Chaque nœud est ainsi comparé à ses
+    #    pairs, et un type minoritaire entièrement décalé (10 buckets) ne peut ni
+    #    ressortir en bloc, ni tordre la pente utilisée pour les autres types.
+    ys = {nid: y for nid, y, _ in pts}
+    xs = {nid: x for nid, _, x in pts}
+    if groups:
+        members: dict[str, list[str]] = {}
+        for nid in ys:
+            members.setdefault(groups.get(nid, ""), []).append(nid)
+        gy, gx = _median(list(ys.values())), _median(list(xs.values()))
+        for ids in members.values():
+            cy = _median([ys[i] for i in ids]) if len(ids) >= min_group else gy
+            cx = _median([xs[i] for i in ids]) if len(ids) >= min_group else gx
+            for i in ids:
+                ys[i] -= cy
+                xs[i] -= cx
+    slope, intercept = theil_sen(list(xs.values()), list(ys.values()))
+    residuals = {nid: ys[nid] - (intercept + slope * xs[nid]) for nid in xs}
+
+    # 3. z robuste avec une échelle (MAD) GLOBALE : bien plus stable qu'une MAD par
+    #    type (mesuré sur mini-AcmeCorp : rappel 13/20 avec MAD par type, 15/20 ici).
+    return _robust_z(residuals) or {}
 
 
 def severity_for(z: float) -> Severity | None:
@@ -138,7 +202,11 @@ def scores_to_findings(
                 "population trop petite pour une détection statistique fiable"
             ],
         )
-    z = degree_adjusted_zscores(present, {nid: n.degree for nid, n in nodes.items()})
+    z = degree_adjusted_zscores(
+        present,
+        {nid: n.degree for nid, n in nodes.items()},
+        {nid: n.node_type for nid, n in nodes.items()},
+    )
     flagged = sorted(
         ((nid, zv) for nid, zv in z.items() if severity_for(zv) is not None),
         key=lambda kv: -kv[1],
@@ -174,7 +242,7 @@ def scores_to_findings(
                 title=f"Anomalie structurelle détectée par le GNN : {node.name}",
                 description=(
                     f"Le modèle DOMINANT (version {model_version_id}) reconstruit ce nœud "
-                    f"{node.node_type} nettement moins bien que les nœuds de même degré : "
+                    f"{node.node_type} nettement moins bien que ses pairs (même type, même degré) : "
                     f"écart de {zv:.1f} écarts-types robustes (seuils {MEDIUM_Z} MEDIUM / "
                     f"{HIGH_Z} HIGH). Ses attributs ou ses connexions s'écartent de ceux des "
                     "nœuds comparables."
@@ -190,7 +258,7 @@ def scores_to_findings(
                     "anomaly_zscore": round(zv, 2),
                     "anomaly_score_raw": scores[node_id],
                     "degree": node.degree,
-                    "normalization": "z robuste du log-score corrigé du degré (DEC-047)",
+                    "normalization": "z robuste du log-score corrigé du degré, par NodeType (DEC-047)",
                     "model_version_id": model_version_id,
                     "model_trained_at": model_trained_at.isoformat() if model_trained_at else None,
                     "nearest_neighbors": near,

@@ -1,6 +1,7 @@
 # packages/ml/features/node_features.py
 """P3.2 : assemble le vecteur de features final d'un nœud : embedding textuel
-(384) + bloc numérique universel (9, depuis DEC-037 -- ex-7) = 393 dimensions,
+(384) + bloc numérique universel (9, depuis DEC-037 -- ex-7) + 19 drapeaux de
+sécurité explicites (P3.5, cf. security_flags.py) = 412 dimensions,
 IDENTIQUES pour les 26 NodeType (cf. DEC-024 côté Project claude.ai, DEC-035
 ici pour la version réellement committée dans ce dépôt).
 
@@ -19,9 +20,15 @@ from packages.ml.features.numeric_features import (
     NUMERIC_FEATURE_NAMES,
     build_universal_numeric_features,
 )
+from packages.ml.features.security_flags import (
+    SECURITY_FLAG_KEYS,
+    build_security_flag_features,
+)
 
 TEXT_EMBEDDING_DIM = 384
-FEATURE_DIM = TEXT_EMBEDDING_DIM + len(NUMERIC_FEATURE_NAMES)  # 391
+FEATURE_DIM = (
+    TEXT_EMBEDDING_DIM + len(NUMERIC_FEATURE_NAMES) + len(SECURITY_FLAG_KEYS)
+)  # 384 + 9 + 19 = 412
 
 
 class EmbeddingNotComputedError(ValueError):
@@ -44,8 +51,13 @@ def assemble_feature_vector(node: CuzNode) -> np.ndarray:
             f"attendu {TEXT_EMBEDDING_DIM} (modèle changé sans migration ?)."
         )
     numeric = build_universal_numeric_features(node)
+    flags = build_security_flag_features(node.attributes)
     return np.concatenate(
-        [np.asarray(node.embedding, dtype=np.float32), np.asarray(numeric, dtype=np.float32)]
+        [
+            np.asarray(node.embedding, dtype=np.float32),
+            np.asarray(numeric, dtype=np.float32),
+            np.asarray(flags, dtype=np.float32),
+        ]
     )
 
 

@@ -20,10 +20,12 @@ import json
 import logging
 import time
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, cast
+from typing import Any, Literal, cast
 
+import numpy as np
 import torch
 from neo4j import Session
 from torch_geometric.data import Data, HeteroData
@@ -32,6 +34,7 @@ from packages.core.models.edge import CuzEdge
 from packages.core.models.enums import EdgeType, NodeType
 from packages.core.models.node import CuzNode
 from packages.ml.export.placeholder_features import FEATURE_DIM, assemble_feature_matrix
+from packages.ml.features import node_features as real_node_features
 from packages.ml.synthetic.generate_synthetic_graph import (
     DEFAULT_SYNTHETIC_TENANT_ID,
     generate_synthetic_graph,
@@ -160,7 +163,16 @@ class HeteroExportResult:
     skipped_edges_missing_endpoint: int
 
 
-def build_hetero_data(nodes: list[CuzNode], edges: list[CuzEdge]) -> HeteroExportResult:
+FeatureFn = Callable[[list[CuzNode]], np.ndarray]
+FeatureSet = Literal["placeholder", "real"]
+
+
+def build_hetero_data(
+    nodes: list[CuzNode],
+    edges: list[CuzEdge],
+    *,
+    feature_fn: FeatureFn = assemble_feature_matrix,
+) -> HeteroExportResult:
     """Fonction pure : aucune I/O. Groupe les nœuds par NodeType (une matrice
     de features par type), puis les arêtes par triplet (type source, EdgeType,
     type cible) comme l'exige HeteroData."""
@@ -174,7 +186,7 @@ def build_hetero_data(nodes: list[CuzNode], edges: list[CuzEdge]) -> HeteroExpor
     for node_type, type_nodes in nodes_by_type.items():
         for local_idx, node in enumerate(type_nodes):
             id_to_local[node.id] = (node_type, local_idx)
-        feature_matrix = assemble_feature_matrix(type_nodes)
+        feature_matrix = feature_fn(type_nodes)
         data[node_type].x = torch.from_numpy(feature_matrix).float()
         node_ids_by_type[node_type] = [n.id for n in type_nodes]
 
@@ -204,7 +216,7 @@ def build_hetero_data(nodes: list[CuzNode], edges: list[CuzEdge]) -> HeteroExpor
     )
 
 
-def to_homogeneous_for_dominant(hetero: HeteroData) -> Data:
+def to_homogeneous_for_dominant(hetero: HeteroData, feature_dim: int = FEATURE_DIM) -> Data:
     """Convertit en graphe homogène (torch_geometric.data.Data), utile à un
     futur modèle d'anomalie (P3.3, hors périmètre ici) qui ne consomme pas
     HeteroData directement. Fonctionne SANS padding arbitraire car tous les
@@ -215,7 +227,7 @@ def to_homogeneous_for_dominant(hetero: HeteroData) -> Data:
         # HeteroData.to_homogeneous() lève une KeyError sur un graphe totalement vide
         # (aucun node_type défini, donc aucun 'num_nodes' à collecter) -- cas réel
         # (tenant sans aucun nœud), pas une limite digne d'un crash.
-        return Data(x=torch.empty(0, FEATURE_DIM), edge_index=torch.empty(2, 0, dtype=torch.long))
+        return Data(x=torch.empty(0, feature_dim), edge_index=torch.empty(2, 0, dtype=torch.long))
     return hetero.to_homogeneous()
 
 
@@ -242,27 +254,54 @@ def export_tenant_graph(
     synthetic_n_nodes: int = 6000,
     synthetic_seed: int = 42,
     synthetic_tenant_id: str = DEFAULT_SYNTHETIC_TENANT_ID,
+    features: FeatureSet = "placeholder",
+    encode: Callable[[list[str]], np.ndarray] | None = None,
 ) -> TenantExportResult:
     """Pipeline P3.1 complet : lit le graphe réel du tenant, génère (en mémoire
     uniquement -- jamais écrit dans Neo4j, cf. generate_synthetic_graph.py) un
-    graphe synthétique pour atteindre le seuil volumétrique >5000 nœuds exigé
-    par le plan de dev, fusionne les deux EN MÉMOIRE, puis exporte en
-    HeteroData et en graphe homogène. Mesure le temps total (critère de sortie :
-    exporté en < 5 min)."""
+    graphe synthétique, fusionne les deux EN MÉMOIRE, puis exporte en
+    HeteroData et en graphe homogène. Mesure le temps total.
+
+    `features` (P3.5) :
+    - "placeholder" (défaut, comportement P3.1-P3.3 inchangé) : 28 dims, type +
+      confiance + fraîcheur ;
+    - "real" : vecteur P3.2 de 393 dims (embedding de la carte texte, qui
+      contient les attributs de sécurité promus, + bloc numérique). Embeddings
+      relus depuis le cache Neo4j, réencodés seulement si la carte a changé
+      (cf. packages/ml/features/real_features.py). Les nœuds synthétiques,
+      s'il y en a, sont encodés en mémoire et jamais écrits.
+    """
     start = time.monotonic()
 
     real_nodes = fetch_nodes(session, tenant_id)
     real_edges = fetch_edges(session, tenant_id)
 
-    synthetic = generate_synthetic_graph(
-        n_nodes=synthetic_n_nodes, seed=synthetic_seed, tenant_id=synthetic_tenant_id
+    synthetic = (
+        generate_synthetic_graph(
+            n_nodes=synthetic_n_nodes, seed=synthetic_seed, tenant_id=synthetic_tenant_id
+        )
+        if synthetic_n_nodes > 0
+        else None
     )
+    synthetic_nodes = synthetic.nodes if synthetic else []
+    synthetic_edges = synthetic.edges if synthetic else []
 
-    merged_nodes = real_nodes + synthetic.nodes
-    merged_edges = real_edges + synthetic.edges
+    feature_fn: FeatureFn = assemble_feature_matrix
+    feature_dim = FEATURE_DIM
+    if features == "real":
+        from packages.ml.features.real_features import attach_embeddings, refresh_tenant_embeddings
 
-    hetero = build_hetero_data(merged_nodes, merged_edges)
-    homogeneous = to_homogeneous_for_dominant(hetero.data)
+        refresh_tenant_embeddings(session, tenant_id, real_nodes, encode=encode)
+        if synthetic_nodes:
+            attach_embeddings(synthetic_nodes, {}, encode=encode)  # mémoire seule
+        feature_fn = real_node_features.assemble_feature_matrix
+        feature_dim = real_node_features.FEATURE_DIM
+
+    merged_nodes = real_nodes + synthetic_nodes
+    merged_edges = real_edges + synthetic_edges
+
+    hetero = build_hetero_data(merged_nodes, merged_edges, feature_fn=feature_fn)
+    homogeneous = to_homogeneous_for_dominant(hetero.data, feature_dim)
 
     elapsed = time.monotonic() - start
 
@@ -270,6 +309,6 @@ def export_tenant_graph(
         hetero=hetero,
         homogeneous=homogeneous,
         real_node_count=len(real_nodes),
-        synthetic_node_count=len(synthetic.nodes),
+        synthetic_node_count=len(synthetic_nodes),
         elapsed_seconds=elapsed,
     )
