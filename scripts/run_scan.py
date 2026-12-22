@@ -90,7 +90,8 @@ def summarize() -> None:
         edges = {
             r["et"]: r["c"]
             for r in session.run(
-                "MATCH ()-[r:CUZ_EDGE {tenant_id: $t}]->() RETURN r.edge_type AS et, count(r) AS c",
+                "MATCH (:CuzNode)-[r:CUZ_EDGE {tenant_id: $t}]->(:CuzNode) "
+                "RETURN r.edge_type AS et, count(r) AS c",
                 t=TENANT,
             )
         }
