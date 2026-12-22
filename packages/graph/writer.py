@@ -75,6 +75,12 @@ CRITICALITY_AXES = ("D", "I", "C", "T")
 CONFIDENCE_THRESHOLD = 0.7
 
 UPSERT_NODE_CYPHER = """
+OPTIONAL MATCH (retired:CuzNodeRetired {tenant_id: $tenant_id, external_id: $external_id})
+FOREACH (_ IN CASE WHEN retired IS NULL THEN [] ELSE [1] END |
+  REMOVE retired:CuzNodeRetired
+  SET retired:CuzNode, retired.reappeared_at = $updated_at, retired.deleted_at = null
+)
+WITH 1 AS _resurrected
 MERGE (n:CuzNode {tenant_id: $tenant_id, external_id: $external_id})
 ON CREATE SET
   n.id                = $id,
@@ -88,6 +94,7 @@ ON CREATE SET
   n.last_seen         = $last_seen,
   n.attributes        = $attributes_json,
   n.tags              = $tags_json,
+  n.presence_status   = 'present',
   n += $native_attrs
 ON MATCH SET
   n.id                = $id,
@@ -100,9 +107,16 @@ ON MATCH SET
   n.last_seen         = $last_seen,
   n.attributes        = $attributes_json,
   n.tags              = $tags_json,
+  n.presence_status   = 'present',
+  n.missed_scans      = 0,
+  n.missing_since     = null,
   n += $native_attrs
 RETURN n.id as node_id
 """
+# PRÉSENCE (cf. packages/graph/presence.py) : un nœud retiré (:CuzNodeRetired) qui
+# réapparaît récupère son label AVANT le MERGE -- sinon le MERGE, qui ne voit que
+# :CuzNode, créerait un doublon à côté de l'ancien nœud retiré. Tout nœud réécrit
+# par une source repasse « present » (réversibilité de l'état « missing »).
 # BUG CORRIGÉ (DEC-012) : n.node_type était posé dans ON CREATE SET mais absent de
 # ON MATCH SET -- une fois un nœud créé avec un node_type donné, aucune ré-ingestion
 # ultérieure ne pouvait jamais le corriger (ex : un cmdb_ci_service ServiceNow

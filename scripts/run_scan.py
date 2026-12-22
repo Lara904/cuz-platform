@@ -17,6 +17,7 @@ Variables d'environnement (depuis .env) :
     SERVICENOW_URL, SERVICENOW_USER, SERVICENOW_PASSWORD
     NEO4J_URI, NEO4J_USER, NEO4J_PASSWORD
 """
+
 import argparse
 import asyncio
 import logging
@@ -30,8 +31,10 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 logger = logging.getLogger(__name__)
 
 from packages.graph.client import Neo4jClient  # noqa: E402
+from packages.graph.presence import reconcile_presence, seen_identifiers  # noqa: E402
 from packages.graph.writer import GraphWriter  # noqa: E402
 from packages.ingestion.consumer import PipelineConsumer  # noqa: E402
+from packages.ingestion.normalizer import Normalizer  # noqa: E402
 from packages.ingestion.producer import EventProducer  # noqa: E402
 from packages.ingestion.sources import build_connectors  # noqa: E402
 
@@ -39,22 +42,43 @@ TENANT = "acmecorp"
 BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
 
 
-async def publish_raw(connectors: dict) -> int:
-    """Étape 1 : chaque connecteur publie ses RawEvents sur cuz.raw.{tenant}."""
+SeenBySource = dict[str, tuple[set[str], set[str]]]
+
+
+async def publish_raw(connectors: dict) -> tuple[int, SeenBySource]:
+    """Étape 1 : chaque connecteur publie ses RawEvents sur cuz.raw.{tenant}.
+
+    Retourne aussi, pour chaque source dont le scan a RÉUSSI, les identifiants des
+    nœuds qu'elle a renvoyés (normalisation en mémoire, mêmes ids stables que le
+    GraphWriter) : base de la réconciliation de présence (packages/graph/presence.py).
+    Une source en échec n'y figure pas, donc ne fait rien disparaître."""
     producer = EventProducer(BOOTSTRAP)
+    normalizer = Normalizer()
     total = 0
+    seen: SeenBySource = {}
     for name, connector in connectors.items():
         try:
             raw_events = await connector.pull_full()
         except Exception as e:
             logger.warning("[%s] pull_full() échoué : %s", name, e)
             continue
+        normalized = []
         for raw in raw_events:
             producer.publish(raw)
+            try:
+                normalized.extend(normalizer.normalize(raw))
+            except Exception as e:  # noqa: BLE001
+                # Un événement non normalisable rend l'inventaire de la source incomplet :
+                # on ne s'en sert pas pour déclarer des absences.
+                logger.warning("[%s] normalisation en échec (%s) : présence ignorée", name, e)
+                normalized = None
+                break
+        if normalized is not None:
+            seen[name] = seen_identifiers(normalized)
         logger.info("[%s] %d RawEvents publiés", name, len(raw_events))
         total += len(raw_events)
     producer.flush()
-    return total
+    return total, seen
 
 
 def summarize() -> None:
@@ -63,10 +87,25 @@ def summarize() -> None:
         nodes = session.run(
             "MATCH (n:CuzNode {tenant_id: $t}) RETURN count(n) AS c", t=TENANT
         ).single()["c"]
-        edges = {r["et"]: r["c"] for r in session.run(
-            "MATCH ()-[r:CUZ_EDGE {tenant_id: $t}]->() "
-            "RETURN r.edge_type AS et, count(r) AS c", t=TENANT)}
+        edges = {
+            r["et"]: r["c"]
+            for r in session.run(
+                "MATCH (:CuzNode)-[r:CUZ_EDGE {tenant_id: $t}]->(:CuzNode) "
+                "RETURN r.edge_type AS et, count(r) AS c",
+                t=TENANT,
+            )
+        }
+    with driver.session() as session:
+        presence = {
+            r["s"]: r["c"]
+            for r in session.run(
+                "MATCH (n {tenant_id: $t}) WHERE n:CuzNode OR n:CuzNodeRetired "
+                "RETURN coalesce(n.presence_status, 'present') AS s, count(n) AS c",
+                t=TENANT,
+            )
+        }
     logger.info("Nœuds (%s) : %d", TENANT, nodes)
+    logger.info("Présence : %s", presence)
     logger.info("Arêtes : %s", edges)
     if nodes > 200:
         logger.info("✅ Critère P1.7 : > 200 nœuds — OK")
@@ -76,13 +115,22 @@ def summarize() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--idle-timeout", type=float, default=30.0,
-                        help="secondes sans message avant l'arrêt des consumers")
+    parser.add_argument(
+        "--idle-timeout",
+        type=float,
+        default=30.0,
+        help="secondes sans message avant l'arrêt des consumers",
+    )
+    parser.add_argument(
+        "--no-presence",
+        action="store_true",
+        help="ne pas marquer les nœuds disparus de leurs sources",
+    )
     args = parser.parse_args()
 
     connectors = build_connectors()
     logger.info("Connecteurs actifs : %s", ", ".join(connectors) or "aucun")
-    published = asyncio.run(publish_raw(connectors))
+    published, seen_by_source = asyncio.run(publish_raw(connectors))
     logger.info("Total RawEvents publiés : %d", published)
 
     # Étapes 2 et 3 : consumers qui s'arrêtent après idle_timeout secondes sans message
@@ -107,6 +155,17 @@ def main() -> None:
     GraphWriter(bootstrap_servers=BOOTSTRAP, group_id="cuz-graph-writer-v2").run(
         TENANT, idle_timeout=args.idle_timeout
     )
+
+    if not args.no_presence:
+        with Neo4jClient.get_driver().session() as session:
+            report = reconcile_presence(session, TENANT, seen_by_source)
+        for label, items in (
+            ("revus après absence", report.reappeared),
+            ("absents (down)", report.missing),
+            ("retirés (deleted)", report.retired),
+        ):
+            if items:
+                logger.info("Présence — %s : %d %s", label, len(items), items[:10])
 
     summarize()
 
