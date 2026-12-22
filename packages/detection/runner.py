@@ -7,7 +7,7 @@ from typing import Any
 
 from packages.connectors.cloud_detection.mapper import deduplicate_against_cypher_findings
 from packages.detection.dedup import deduplicate
-from packages.detection.gnn_anomalies import GraphNodeInfo, scores_to_findings
+from packages.detection.gnn_anomalies import GnnDetectionResult, GraphNodeInfo, scores_to_findings
 from packages.detection.models import Finding
 from packages.detection.opa_client import OPAClient, OPAError
 from packages.detection.rules import (
@@ -60,7 +60,9 @@ class DetectionRunner:
             errors.append(f"OPA : {e.summary}")
         findings.extend(self.run_cloud_alerts(tenant_id, {f.rule_id for f in findings}))
         try:
-            findings.extend(self.run_gnn_anomalies(tenant_id))
+            gnn = self.run_gnn_anomalies_with_notices(tenant_id)
+            findings.extend(gnn.findings)
+            errors.extend(gnn.notices)
         except Exception as e:
             logger.error("tenant=%s détection GNN dégradée : %s", tenant_id, e)
             errors.append("GNN : modèle ou stockage des modèles indisponible")
@@ -118,6 +120,9 @@ class DetectionRunner:
         return findings
 
     def run_gnn_anomalies(self, tenant_id: str) -> list[Finding]:
+        return self.run_gnn_anomalies_with_notices(tenant_id).findings
+
+    def run_gnn_anomalies_with_notices(self, tenant_id: str) -> GnnDetectionResult:
         """P3.5 : findings ANOMALY-GNN-* depuis la version de modèle SERVIE (registre P3.4).
 
         Désactivé (aucun finding, aucune erreur) tant que CUZ_MODEL_STORE n'est pas configuré :
@@ -126,19 +131,26 @@ class DetectionRunner:
         entraîné) -> aucun finding, normal. Aucun import torch : lecture JSON seule."""
         registry = _gnn_registry()
         if registry is None:
-            return []
+            return GnnDetectionResult([])
         artifacts = registry.load_detection_artifacts(tenant_id)
         if artifacts is None:
-            return []
+            return GnnDetectionResult([])
         with self.driver.session() as session:
             rows = session.run(
                 "MATCH (n:CuzNode {tenant_id: $t}) WHERE n.id IN $ids "
-                "RETURN n.id AS id, n.name AS name, n.node_type AS node_type",
+                "OPTIONAL MATCH (n)-[r:CUZ_EDGE]-(:CuzNode {tenant_id: $t}) "
+                "RETURN n.id AS id, n.name AS name, n.node_type AS node_type, "
+                "count(r) AS degree",
                 t=tenant_id,
                 ids=sorted(artifacts.scores),
             ).data()
         nodes = {
-            r["id"]: GraphNodeInfo(id=r["id"], name=r["name"] or r["id"], node_type=r["node_type"])
+            r["id"]: GraphNodeInfo(
+                id=r["id"],
+                name=r["name"] or r["id"],
+                node_type=r["node_type"],
+                degree=int(r.get("degree") or 0),
+            )
             for r in rows
             if r.get("node_type")
         }

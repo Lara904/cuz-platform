@@ -26,7 +26,11 @@ def _finding(rule_id: str, node: str, severity: str = "HIGH") -> Finding:
         affected_nodes=[node],
         affected_node_names=[f"name-{node}"],
         remediation_hint="h",
-        metadata={"anomaly_score": 0.9, "nearest_neighbors": [{"name": "x", "similarity": 0.8}]},
+        metadata={
+            "anomaly_zscore": 4.1,
+            "degree": 3,
+            "nearest_neighbors": [{"name": "x", "similarity": 0.8}],
+        },
     )
 
 

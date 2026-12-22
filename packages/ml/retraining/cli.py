@@ -33,6 +33,8 @@ def main() -> None:
     p_promote.add_argument("--version", required=True)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    # Une requête HTTP OPA par nœud et par policy pendant l'évaluation AUC : bruit pur
+    logging.getLogger("httpx").setLevel(logging.WARNING)
 
     registry = ModelRegistry(object_store_from_env())
 

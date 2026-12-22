@@ -27,7 +27,8 @@ MAX_FALSE_POSITIVE_RATE = 0.20
 FIELDS = [
     "finding_rule_id",
     "severity",
-    "anomaly_score",
+    "anomaly_zscore",
+    "degree",
     "node_id",
     "node_name",
     "nearest_neighbors",
@@ -57,7 +58,8 @@ def write_review_csv(findings: list[Finding], path: Path) -> None:
                 {
                     "finding_rule_id": finding.rule_id,
                     "severity": finding.severity,
-                    "anomaly_score": meta.get("anomaly_score"),
+                    "anomaly_zscore": meta.get("anomaly_zscore"),
+                    "degree": meta.get("degree"),
                     "node_id": finding.affected_nodes[0],
                     "node_name": finding.affected_node_names[0],
                     "nearest_neighbors": " | ".join(
@@ -116,6 +118,9 @@ def main() -> None:
     p_score = sub.add_parser("score")
     p_score.add_argument("csv", type=Path)
     args = parser.parse_args()
+    import logging
+
+    logging.getLogger("httpx").setLevel(logging.WARNING)
 
     if args.cmd == "export":
         from packages.detection.runner import DetectionRunner

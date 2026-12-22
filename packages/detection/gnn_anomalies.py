@@ -4,37 +4,55 @@ Fonction pure, sans torch ni Neo4j : la détection lit les scores et les voisins
 latents de la version de modèle SERVIE (registre P3.4) et les nœuds présents
 dans le graphe ; elle ne fait jamais d'inférence.
 
-Seuils du plan (Plan_Dev_CUz_V4.docx, P3.5) : > 0.85 -> HIGH, > 0.70 -> MEDIUM,
-appliqués au score NORMALISÉ. Le score brut DOMINANT (erreur de reconstruction)
-n'est pas borné : il est ramené dans [0, 1] par min-max sur les nœuds réels
-scorés par la version. Conséquence assumée : le score est RELATIF au tenant
-(le nœud le plus anomal vaut toujours 1.0, donc au moins un HIGH dès que les
-scores ne sont pas tous égaux). Un graphe entièrement sain produit donc quand
-même des candidats -- c'est la validation humaine (critère « < 20 % de faux
-positifs sur 30 anomalies ») qui dit si ce relatif a du sens sur AcmeCorp.
+NORMALISATION (DEC-047) -- pourquoi pas le min-max du plan :
+Le score brut DOMINANT additionne une erreur de reconstruction des attributs et
+une erreur de reconstruction de la STRUCTURE. Cette seconde croît mécaniquement
+avec le degré du nœud : corrélation log(score)/log(1+degré) mesurée à 0.91-0.94
+sur graphes synthétiques. Le nœud le plus « anomal » en brut est donc presque
+toujours un hub, pas une anomalie : un min-max écrase toute l'échelle sur ce
+hub (1 à 4 findings, 0 % des anomalies injectées retrouvées).
+
+Méthode retenue, indépendante de la taille du graphe :
+1. log du score (distribution très asymétrique) ;
+2. on retire la part expliquée par le degré (régression linéaire de log(score)
+   sur log(1+degré), ajustée sur les nœuds réels du tenant) ;
+3. z-score ROBUSTE du résidu (médiane / MAD x 1.4826, Iglewicz & Hoaglin) :
+   insensible aux quelques anomalies elles-mêmes, contrairement à moyenne/écart-type ;
+4. seuils : z > 3.5 -> HIGH (seuil standard d'Iglewicz & Hoaglin), z > 2.5 -> MEDIUM.
+Le nombre de findings suit le nombre de nœuds réellement atypiques, pas la taille
+du SI ni un pourcentage fixe : 0 finding sur un graphe sain, de 50 à 6361 nœuds.
 
 Garde-fous :
-- seuls les nœuds présents MAINTENANT dans le graphe du tenant produisent un
-  finding (un nœud supprimé depuis l'entraînement n'en produit pas, et les
-  nœuds synthétiques n'existent pas dans Neo4j -- double protection avec P3.4,
-  qui ne stocke que des scores de nœuds réels) ;
-- Tier 4 (humain uniquement) par défaut : aucun `ANOMALY-GNN-*` n'est dans
-  RULE_TIER_MAPPING, `classify()` retombe sur Tier 4. Une anomalie statistique
-  n'est jamais un motif d'action automatique.
+- moins de MIN_POPULATION nœuds scorés : médiane/MAD non fiables -> aucun
+  finding, signalé (jamais silencieux) ;
+- au-delà de MAX_FINDINGS (CUZ_GNN_MAX_FINDINGS, défaut 500) : seuls les plus
+  atypiques sont émis, le nombre total est signalé (SI immense) ;
+- seuls les nœuds présents MAINTENANT dans le graphe produisent un finding
+  (jamais un nœud synthétique ni un nœud supprimé depuis l'entraînement) ;
+- Tier 4 (humain uniquement) : aucun `ANOMALY-GNN-*` n'est dans RULE_TIER_MAPPING.
+
+Limite assumée : un nœud anormal PAR son degré seul (ex. un compte utilisateur
+relié à 500 ressources) n'est plus signalé par cette règle, puisque la
+correction considère un fort degré comme attendu. Ce cas relève d'une règle
+dédiée (degré atypique pour son NodeType), pas du GNN.
 """
 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
 from packages.detection.models import Finding, Severity
 
 RULE_PREFIX = "ANOMALY-GNN-"
-HIGH_THRESHOLD = 0.85
-MEDIUM_THRESHOLD = 0.70
+HIGH_Z = 3.5
+MEDIUM_Z = 2.5
+MIN_POPULATION = 30
+MAD_TO_SIGMA = 1.4826
+DEFAULT_MAX_FINDINGS = 500
 
 
 @dataclass(frozen=True)
@@ -42,28 +60,60 @@ class GraphNodeInfo:
     id: str
     name: str
     node_type: str
+    degree: int = 0
+
+
+@dataclass
+class GnnDetectionResult:
+    findings: list[Finding]
+    notices: list[str] = field(default_factory=list)  # remontés dans detection_errors
 
 
 def is_gnn_rule(rule_id: str) -> bool:
     return rule_id.startswith(RULE_PREFIX)
 
 
-def normalize_scores(scores: dict[str, float]) -> dict[str, float]:
-    finite = {k: v for k, v in scores.items() if math.isfinite(v)}
-    if not finite:
+def _median(values: list[float]) -> float:
+    v = sorted(values)
+    n = len(v)
+    return v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2
+
+
+def degree_adjusted_zscores(scores: dict[str, float], degrees: dict[str, int]) -> dict[str, float]:
+    """z-score robuste du log-score corrigé du log-degré. {} si non calculable."""
+    pts = [
+        (nid, math.log(v), math.log1p(max(degrees.get(nid, 0), 0)))
+        for nid, v in scores.items()
+        if math.isfinite(v) and v > 0
+    ]
+    if len(pts) < 2:
         return {}
-    lo, hi = min(finite.values()), max(finite.values())
-    if hi <= lo:
-        return {k: 0.0 for k in finite}  # aucune dispersion : aucun nœud ne se distingue
-    return {k: (v - lo) / (hi - lo) for k, v in finite.items()}
+    ys = [p[1] for p in pts]
+    xs = [p[2] for p in pts]
+    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+    sxx = sum((x - mx) ** 2 for x in xs)
+    slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys, strict=True)) / sxx if sxx else 0.0
+    residuals = {nid: y - (my + slope * (x - mx)) for nid, y, x in pts}
+    med = _median(list(residuals.values()))
+    spread = _median([abs(r - med) for r in residuals.values()]) * MAD_TO_SIGMA
+    if spread <= 0:  # plus de la moitié des résidus identiques : repli sur l'écart absolu moyen
+        spread = sum(abs(r - med) for r in residuals.values()) / len(residuals) * 1.2533
+    if spread <= 0:
+        return {}
+    return {nid: (r - med) / spread for nid, r in residuals.items()}
 
 
-def severity_for(normalized: float) -> Severity | None:
-    if normalized > HIGH_THRESHOLD:
+def severity_for(z: float) -> Severity | None:
+    if z > HIGH_Z:
         return "HIGH"
-    if normalized > MEDIUM_THRESHOLD:
+    if z > MEDIUM_Z:
         return "MEDIUM"
     return None
+
+
+def max_findings() -> int:
+    raw = os.getenv("CUZ_GNN_MAX_FINDINGS")
+    return int(raw) if raw else DEFAULT_MAX_FINDINGS
 
 
 def scores_to_findings(
@@ -74,17 +124,38 @@ def scores_to_findings(
     neighbors: dict[str, list[dict[str, Any]]] | None = None,
     model_version_id: str,
     model_trained_at: datetime | None = None,
-) -> list[Finding]:
+    limit: int | None = None,
+) -> GnnDetectionResult:
     """`scores` : scores bruts de la version servie (nœuds réels uniquement).
-    `nodes` : nœuds présents dans le graphe du tenant, par id."""
+    `nodes` : nœuds présents dans le graphe du tenant, par id (avec leur degré)."""
     neighbors = neighbors or {}
-    normalized = normalize_scores(scores)
+    present = {nid: v for nid, v in scores.items() if nid in nodes}
+    if len(present) < MIN_POPULATION:
+        return GnnDetectionResult(
+            [],
+            [
+                f"GNN : {len(present)} nœud(s) scoré(s), moins de {MIN_POPULATION} -- "
+                "population trop petite pour une détection statistique fiable"
+            ],
+        )
+    z = degree_adjusted_zscores(present, {nid: n.degree for nid, n in nodes.items()})
+    flagged = sorted(
+        ((nid, zv) for nid, zv in z.items() if severity_for(zv) is not None),
+        key=lambda kv: -kv[1],
+    )
+    notices: list[str] = []
+    cap = max_findings() if limit is None else limit
+    if len(flagged) > cap:
+        notices.append(
+            f"GNN : {len(flagged)} anomalies, seules les {cap} plus atypiques sont affichées"
+        )
+        flagged = flagged[:cap]
+
     findings: list[Finding] = []
-    for node_id, value in sorted(normalized.items(), key=lambda kv: -kv[1]):
-        severity = severity_for(value)
-        node = nodes.get(node_id)
-        if severity is None or node is None:
-            continue
+    for node_id, zv in flagged:
+        severity = severity_for(zv)
+        assert severity is not None
+        node = nodes[node_id]
         near = [
             {
                 "id": n["id"],
@@ -102,10 +173,11 @@ def scores_to_findings(
                 severity=severity,
                 title=f"Anomalie structurelle détectée par le GNN : {node.name}",
                 description=(
-                    f"Le modèle DOMINANT (version {model_version_id}) reconstruit mal ce nœud "
-                    f"{node.node_type} : score d'anomalie {value:.2f} (normalisé sur le tenant, "
-                    f"seuils {MEDIUM_THRESHOLD} MEDIUM / {HIGH_THRESHOLD} HIGH). Ses attributs "
-                    "ou ses connexions s'écartent de ceux des nœuds comparables."
+                    f"Le modèle DOMINANT (version {model_version_id}) reconstruit ce nœud "
+                    f"{node.node_type} nettement moins bien que les nœuds de même degré : "
+                    f"écart de {zv:.1f} écarts-types robustes (seuils {MEDIUM_Z} MEDIUM / "
+                    f"{HIGH_Z} HIGH). Ses attributs ou ses connexions s'écartent de ceux des "
+                    "nœuds comparables."
                 ),
                 affected_nodes=[node_id],
                 affected_node_names=[node.name],
@@ -115,8 +187,10 @@ def scores_to_findings(
                     "Aucune action automatique (Tier 4)."
                 ),
                 metadata={
-                    "anomaly_score": round(value, 4),
+                    "anomaly_zscore": round(zv, 2),
                     "anomaly_score_raw": scores[node_id],
+                    "degree": node.degree,
+                    "normalization": "z robuste du log-score corrigé du degré (DEC-047)",
                     "model_version_id": model_version_id,
                     "model_trained_at": model_trained_at.isoformat() if model_trained_at else None,
                     "nearest_neighbors": near,
@@ -126,4 +200,4 @@ def scores_to_findings(
                 },
             )
         )
-    return findings
+    return GnnDetectionResult(findings, notices)
