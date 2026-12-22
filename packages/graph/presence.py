@@ -27,6 +27,9 @@ Règles de sûreté :
   les 87 requêtes du dépôt sur :CuzNode (règles, GNN, API, dashboard) ignorent
   ces nœuds sans modification, et l'historique reste consultable pour l'audit.
 
+Garde-fou réglable : CUZ_PRESENCE_MAX_MISSING_RATIO (défaut 0.5), à relever
+seulement pour le premier nettoyage d'un graphe qui a accumulé des copies mortes.
+
 Seuils (variables d'environnement) : CUZ_PRESENCE_DELETE_AFTER_SCANS (défaut 3)
 ET CUZ_PRESENCE_DELETE_AFTER_HOURS (défaut 24) -- les DEUX doivent être atteints :
 trois scans manuels en cinq minutes pendant une courte panne ne suffisent pas.
@@ -147,11 +150,15 @@ def reconcile_presence(
     now: datetime | None = None,
     delete_after_scans: int | None = None,
     delete_after: timedelta | None = None,
-    max_missing_ratio: float = MAX_MISSING_RATIO,
+    max_missing_ratio: float | None = None,
 ) -> PresenceReport:
     """`seen_by_source` : pour chaque source dont le scan a RÉUSSI, les identifiants
     vus. Une source absente du dict (échec, 401...) ne fait rien disparaître."""
     now = now or datetime.now(UTC)
+    if max_missing_ratio is None:
+        # Relevable ponctuellement (CUZ_PRESENCE_MAX_MISSING_RATIO=1) pour un premier
+        # nettoyage d'un graphe accumulé : là, une majorité d'absents est la réalité.
+        max_missing_ratio = float(os.getenv("CUZ_PRESENCE_MAX_MISSING_RATIO", MAX_MISSING_RATIO))
     env_scans, env_age = thresholds_from_env()
     scans = env_scans if delete_after_scans is None else delete_after_scans
     age = env_age if delete_after is None else delete_after
