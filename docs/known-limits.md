@@ -254,3 +254,34 @@ un changement de suite de chiffrement n'apparaît dans le CBOM qu'au prochain ex
 (`retention_years` doit être posé, cf. ci-dessus) et affiche le classement. Comme pour le CBOM,
 rien ne republie ou n'affiche ce classement automatiquement ailleurs (API, dashboard) : c'est un
 calcul à la demande, pas un flux.
+
+## Accès IAM MinIO et OAUTH-LATERAL-001 (DEC-049)
+
+Le connecteur MinIO lit, en plus des buckets, les utilisateurs IAM et leurs policies
+(directes et via groupe) : `SERVICE_ACCOUNT -HAS_ROLE-> ROLE -ALLOWS-> STORAGE`, la chaîne
+que lit OAUTH-LATERAL-001. Droits d'administration MinIO requis ; `MINIO_SCAN_IAM=false`
+pour ne lire que les buckets (choix explicite). Une lecture IAM en échec fait échouer le
+scan MinIO : jamais un inventaire IAM vide présenté comme complet.
+
+Évaluation des policies, et ses limites :
+- `Allow` avec une action `s3:*` sur un ARN de bucket (motifs `*` / `?` évalués contre les
+  buckets réels) ; un `Deny` retire les actions qu'il couvre ;
+- une instruction avec `Condition` (IP source, date...) est retenue et marquée
+  `conditional` sur l'arête `ALLOWS` : non évaluable statiquement ; un `Deny`
+  conditionnel ne retire rien ;
+- non couverts : comptes de service (clés d'accès rattachées à un utilisateur, qui
+  héritent de ses policies ou d'une policy en ligne), policies de bucket nominatives
+  (seule la policy anonyme est lue, `is_public`), utilisateurs LDAP/OpenID.
+
+Scénario AcmeCorp : `python tests/fixtures/setup_minio_iam.py` (compte svc-pipeline,
+lecture seule sur acmecorp-public). Le jeton Gitea de `setup_gitea.py` ne donne aucun
+accès à MinIO et n'alimente pas cette règle.
+
+## Périmètre CMDB : SHADOW-IT-001 et /coverage (DEC-049)
+
+Les deux ne portent que sur les éléments qu'une CMDB est censée déclarer
+(`packages/detection/cmdb_scope.py`). Hors périmètre : identités (référentiel =
+annuaire), composition logicielle (SBOM), inventaire cryptographique (CBOM), contrats,
+et nœuds vus uniquement par une source déclarative (`manual`). `/coverage` renvoie
+leur nombre à part (`out_of_cmdb_scope`). Un NodeType nouveau est dans le périmètre par
+défaut : un oubli produit des alertes en trop, jamais un actif masqué.

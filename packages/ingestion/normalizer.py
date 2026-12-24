@@ -80,8 +80,24 @@ class Normalizer:
                     results.append(self._wrap(raw, node=node))
 
         elif raw.source == "minio":
-            node = self._stamp(mapper.map_bucket(raw.raw_data))
-            results.append(self._wrap(raw, node=node))
+            if raw.raw_data.get("object_type") == "iam_user":
+                # DEC-049 : compte + ses policies + arêtes HAS_ROLE/ALLOWS, dans le même
+                # message (même partition, ordre préservé), comme les pods Kubernetes.
+                data = raw.raw_data
+                buckets = data.get("known_buckets", [])
+                results.append(self._wrap(raw, node=self._stamp(mapper.map_iam_user(data))))
+                for policy in data.get("policies", []):
+                    role = self._stamp(mapper.map_policy(policy, buckets))
+                    results.append(self._wrap(raw, node=role))
+                    edge = mapper.map_has_role_edge(
+                        data["access_key"], policy["name"], policy["granted_via"]
+                    )
+                    results.append(self._wrap(raw, edge=edge))
+                    for allows in mapper.map_allows_edges(policy, buckets):
+                        results.append(self._wrap(raw, edge=allows))
+            else:
+                node = self._stamp(mapper.map_bucket(raw.raw_data))
+                results.append(self._wrap(raw, node=node))
 
         elif raw.source == "entra_id":
             obj_type = raw.raw_data.get("object_type")

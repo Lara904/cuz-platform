@@ -22,6 +22,8 @@ def build_connectors(tenant_id: str = TENANT) -> dict[str, Any]:
             access_key=os.getenv("MINIO_USER", ""),
             secret_key=os.getenv("MINIO_PASSWORD", ""),
             secure=False,
+            # DEC-049 : accès IAM (comptes, policies -> buckets), droits admin requis
+            scan_iam=os.getenv("MINIO_SCAN_IAM", "true").lower() != "false",
         )
     except Exception as e:
         logger.warning("MinIO ignoré : %s", e)

@@ -29,7 +29,7 @@ async def test_connection(connector):
 @pytest.mark.asyncio
 async def test_pull_full_returns_3_buckets(connector):
     events = await connector.pull_full()
-    bucket_names = {e.raw_data["bucket_name"] for e in events}
+    bucket_names = {e.raw_data.get("bucket_name") for e in events}
     assert "acmecorp-data" in bucket_names
     assert "acmecorp-logs" in bucket_names
     assert "acmecorp-public" in bucket_names
@@ -39,7 +39,7 @@ async def test_pull_full_returns_3_buckets(connector):
 @pytest.mark.asyncio
 async def test_acmecorp_public_is_flagged(connector):
     events = await connector.pull_full()
-    pub = next(e for e in events if e.raw_data["bucket_name"] == "acmecorp-public")
+    pub = next(e for e in events if e.raw_data.get("bucket_name") == "acmecorp-public")
     assert pub.raw_data["is_public"] is True
 
 
@@ -47,7 +47,7 @@ async def test_acmecorp_public_is_flagged(connector):
 @pytest.mark.asyncio
 async def test_clients_pii_csv_detected(connector):
     events = await connector.pull_full()
-    pub = next(e for e in events if e.raw_data["bucket_name"] == "acmecorp-public")
+    pub = next(e for e in events if e.raw_data.get("bucket_name") == "acmecorp-public")
     pii_objs = [
         o for o in pub.raw_data["objects"] if o.get("tags", {}).get("contains_pii") == "true"
     ]

@@ -78,3 +78,33 @@ def test_runner_drops_cloud_alert_duplicating_cypher_rule(monkeypatch):
     r.driver = FakeDriver()
     out = r.run_cloud_alerts("acmecorp", {cypher.rule_id})
     assert [f.rule_id for f in out] == ["SIM-CLOUD-001"]
+
+
+# ── DEC-049 : périmètre CMDB ────────────────────────────────────────────────
+def test_cmdb_scope_types_are_real_and_cover_identities():
+    from packages.core.models.enums import NodeType
+    from packages.detection.cmdb_scope import NON_CMDB_NODE_TYPES
+
+    assert set(NON_CMDB_NODE_TYPES) <= {t.value for t in NodeType}
+    assert {"USER", "SERVICE_ACCOUNT", "GROUP", "ROLE"} <= set(NON_CMDB_NODE_TYPES)
+    # les actifs que la CMDB doit déclarer restent dans le périmètre
+    assert not {"SERVER", "APPLICATION", "DATABASE", "STORAGE", "CLUSTER", "CERTIFICATE"} & set(
+        NON_CMDB_NODE_TYPES
+    )
+
+
+def test_shadow_it_query_uses_the_shared_cmdb_scope():
+    from packages.detection.cmdb_scope import cmdb_scope_condition
+
+    cypher = shadow_it.SHADOW_IT_001.cypher
+    assert cmdb_scope_condition("n") in cypher
+    assert "NOT n.node_type IN ['USER', 'SERVICE_ACCOUNT', 'GROUP', 'ROLE'" in cypher
+    assert "NOT s IN ['manual']" in cypher  # processus saisis à la main : pas « vus »
+    assert "n.node_subtype IS NULL" in cypher  # alertes cloud : toujours exclues
+
+
+def test_coverage_counts_on_the_same_scope_as_shadow_it():
+    from packages.detection.cmdb_scope import cmdb_scope_condition
+    from services.api.routers import coverage
+
+    assert cmdb_scope_condition("n") in coverage._COUNTS_CYPHER
