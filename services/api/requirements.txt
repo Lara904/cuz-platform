@@ -30,3 +30,6 @@ pandas>=2.2
 # Registre des modèles GNN versionnés (P3.4, routers/ml_models.py) -- lecture des
 # manifests dans le stockage objet S3/MinIO ; torch n'est PAS requis côté API.
 minio>=7.2
+# Index vectoriel des embeddings GNN (P3.6, routers/ml_embeddings.py + détection) --
+# client HTTP seul, aucun torch. Aligné sur la version du serveur (docker-compose).
+qdrant-client==1.21.0

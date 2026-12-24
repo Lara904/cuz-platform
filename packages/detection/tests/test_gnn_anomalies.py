@@ -162,6 +162,8 @@ def _runner(monkeypatch, registry, graph_nodes) -> DetectionRunner:
     )
     monkeypatch.setattr(runner_module, "ALL_RULE_MODULES", [])
     monkeypatch.setattr(runner_module, "_gnn_registry", lambda: registry)
+    # jamais le Qdrant du .env local
+    monkeypatch.setattr(runner_module, "_gnn_vector_store", lambda t: None)
     runner = DetectionRunner()
     monkeypatch.setattr(runner, "run_opa", lambda t: [])
     return runner

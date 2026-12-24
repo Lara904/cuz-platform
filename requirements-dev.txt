@@ -52,3 +52,6 @@ scikit-learn>=1.5
 # Réentraînement GNN planifié (P3.4, packages/ml/retraining/celery_app.py) --
 # broker Redis (déjà présent dans docker-compose depuis P0).
 celery[redis]>=5.4
+# Base vectorielle des embeddings latents GNN (P3.6, packages/ml/vectorstore/) --
+# même version mineure que le serveur qdrant/qdrant de docker-compose (Query API >= 1.10).
+qdrant-client==1.21.0

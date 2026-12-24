@@ -19,6 +19,15 @@ précédente reste en place) :
 
 Les nœuds synthétiques n'apparaissent jamais dans scores.json (même règle que
 P3.3 : ils n'ont ni finding ni sens métier).
+
+P3.6 -- index vectoriel Qdrant, mis à jour automatiquement à chaque réentraînement :
+les embeddings latents des nœuds réels sont enregistrés avec la version
+(registre = source de vérité), puis indexés dans la collection Qdrant de CETTE
+version AVANT la promotion, et l'alias du tenant n'est re-pointé qu'APRÈS la
+promotion dans le registre. Une version non promue est indexée sans être servie.
+Une panne Qdrant ne bloque jamais la promotion d'un modèle valide : elle est
+consignée dans l'outcome (`vector_index_error`), la détection retombe sur
+neighbors.json, et la vérification horaire (celery_app) resynchronise l'index.
 """
 
 from __future__ import annotations
@@ -47,6 +56,7 @@ from packages.ml.export.pyg_export import (
 )
 from packages.ml.retraining.model_registry import ModelRegistry, ModelVersion, new_version_id
 from packages.ml.retraining.retrain_policy import RetrainDecision, decide_retrain
+from packages.ml.vectorstore.qdrant_store import QdrantNodeStore
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +93,41 @@ class RetrainOutcome:
     promoted: bool = False
     previous_version_id: str | None = None
     rejection_reason: str | None = None
+    # P3.6 : disabled | indexed_not_served | served | failed
+    vector_index: str = "disabled"
+    vector_index_error: str | None = None
+
+
+def _no_vector_store(_tenant_id: str) -> QdrantNodeStore | None:
+    return None
+
+
+def _vector_failure(outcome: RetrainOutcome, tenant_id: str, step: str, e: Exception) -> None:
+    outcome.vector_index = "failed"
+    outcome.vector_index_error = f"{step} Qdrant : {type(e).__name__}: {e}"
+    logger.error(
+        "tenant=%s : %s -- la détection lit neighbors.json en attendant la "
+        "resynchronisation (cli vector-sync ou vérification horaire)",
+        tenant_id,
+        outcome.vector_index_error,
+    )
+
+
+def _open_vector_store(
+    vector_store_fn: Callable[[str], QdrantNodeStore | None],
+    tenant_id: str,
+    outcome: RetrainOutcome,
+) -> QdrantNodeStore | None:
+    try:
+        store = vector_store_fn(tenant_id)
+        if store is not None:
+            from packages.ml.vectorstore.sync import require_compatible_server
+
+            require_compatible_server(store.client)
+        return store
+    except Exception as e:  # noqa: BLE001
+        _vector_failure(outcome, tenant_id, "connexion", e)
+        return None
 
 
 def count_real_graph(session: Session, tenant_id: str) -> tuple[int, int]:
@@ -109,10 +154,22 @@ def run_retrain(
     train_fn: Callable[..., DominantResult] = train_dominant,
     features: FeatureSet = DEFAULT_FEATURES,
     synthetic_n_nodes: int = DEFAULT_SYNTHETIC_NODES,
+    vector_store_fn: Callable[[str], QdrantNodeStore | None] | None = None,
     **train_kwargs: Any,
 ) -> RetrainOutcome:
-    """Les `*_fn` sont injectables (tests sans Neo4j) ; sinon dérivés de `session`."""
+    """Les `*_fn` sont injectables (tests sans Neo4j) ; sinon dérivés de `session`.
+
+    `vector_store_fn` (P3.6) : par défaut, Qdrant depuis l'environnement (QDRANT_URL)
+    UNIQUEMENT pour un vrai run (export par défaut) -- un test qui injecte son
+    export n'écrit jamais dans le Qdrant configuré, sauf s'il fournit le sien."""
     export_fn_is_default = export_fn is None
+    if vector_store_fn is None:
+        if export_fn_is_default:
+            from packages.ml.vectorstore.sync import vector_store_from_env
+
+            vector_store_fn = vector_store_from_env
+        else:
+            vector_store_fn = _no_vector_store
     if count_fn is None or export_fn is None or real_node_ids_fn is None:
         if session is None:
             raise ValueError("run_retrain: `session` requis si les *_fn ne sont pas tous fournis")
@@ -216,8 +273,38 @@ def run_retrain(
     )
     # P3.5 : 5 voisins latents par nœud réel, stockés avec la version (lus par la détection)
     neighbors = latent_nearest_neighbors(result.embeddings, all_ids, set(scores))
-    registry.save_version(version, result.model_state, scores, neighbors)
+    # P3.6 : embeddings latents des nœuds RÉELS (même ordre que l'export), source de l'index
+    real_rows = [i for i, nid in enumerate(all_ids) if nid in scores]
+    indexed_ids = [all_ids[i] for i in real_rows]
+    real_embeddings = result.embeddings[real_rows].detach().cpu().float().numpy()
+    node_type_of = {
+        nid: node_type
+        for node_type, ids in export_result.hetero.node_ids_by_type.items()
+        for nid in ids
+    }
+    indexed_types = [node_type_of.get(nid) for nid in indexed_ids]
+    registry.save_version(
+        version,
+        result.model_state,
+        scores,
+        neighbors,
+        embeddings=(indexed_ids, real_embeddings),
+        embedding_node_types=indexed_types,
+    )
     outcome.version = version
+    store = _open_vector_store(vector_store_fn, tenant_id, outcome)
+    if store is not None:
+        try:
+            store.index_version(
+                version.version_id,
+                indexed_ids,
+                real_embeddings,
+                indexed_types,
+            )
+            outcome.vector_index = "indexed_not_served"
+        except Exception as e:  # noqa: BLE001 -- consigné, jamais avalé ; n'empêche pas la promotion
+            _vector_failure(outcome, tenant_id, "indexation", e)
+            store = None
 
     if min_auc_roc is not None and (auc_roc is None or auc_roc < min_auc_roc):
         outcome.rejection_reason = (
@@ -229,6 +316,13 @@ def run_retrain(
 
     registry.promote(tenant_id, version.version_id)
     outcome.promoted = True
+    # P3.6 : l'alias Qdrant suit le registre, jamais l'inverse (promotion d'abord)
+    if store is not None:
+        try:
+            store.activate_version(version.version_id)
+            outcome.vector_index = "served"
+        except Exception as e:  # noqa: BLE001
+            _vector_failure(outcome, tenant_id, "bascule de l'alias", e)
     logger.info(
         "tenant=%s : version %s promue (précédente : %s)",
         tenant_id,

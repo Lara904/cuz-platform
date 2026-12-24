@@ -6,6 +6,9 @@ Organisation des objets (une version = un préfixe immuable, jamais réécrit) :
     models/{tenant_id}/versions/{version_id}/model.pt       poids (state_dict)
     models/{tenant_id}/versions/{version_id}/scores.json    scores des nœuds RÉELS
     models/{tenant_id}/versions/{version_id}/neighbors.json 5 voisins latents par nœud réel (P3.5)
+    models/{tenant_id}/versions/{version_id}/embeddings.npy embeddings latents des nœuds réels (P3.6)
+    models/{tenant_id}/versions/{version_id}/embedding_ids.json node_id de chaque ligne (P3.6)
+    models/{tenant_id}/versions/{version_id}/embedding_node_types.json NodeType de chaque ligne (P3.6)
     models/{tenant_id}/versions/{version_id}/manifest.json  métadonnées -- écrit EN DERNIER
     models/{tenant_id}/CURRENT.json                         pointeur vers la version servie
 
@@ -25,6 +28,13 @@ matin (une version est immuable).
 
 Chargement des poids : `torch.load(..., weights_only=True)` -- jamais de
 désérialisation pickle arbitraire d'un objet lu depuis un stockage réseau.
+Même règle pour les embeddings (P3.6) : `numpy.load(..., allow_pickle=False)`.
+
+Embeddings latents (P3.6) : conservés avec la version pour que l'index Qdrant
+(packages/ml/vectorstore/) soit TOUJOURS reconstructible depuis le registre --
+rollback vers une version dont la collection Qdrant a été purgée, Qdrant
+réinitialisé, nouveau nœud Qdrant. Le registre est la source de vérité, Qdrant un
+index. Une version antérieure à P3.6 n'en a pas (load_embeddings -> None).
 """
 
 from __future__ import annotations
@@ -32,6 +42,7 @@ from __future__ import annotations
 import io
 import json
 import re
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -40,6 +51,7 @@ from pydantic import BaseModel, Field
 from packages.ml.retraining.object_store import ObjectStore
 
 if TYPE_CHECKING:
+    import numpy as np
     import torch
 
 # torch/pygod importés à la demande (save_version/load) : l'API (services/api,
@@ -142,8 +154,11 @@ class ModelRegistry:
         model_state: dict[str, torch.Tensor],
         scores: dict[str, float],
         neighbors: dict[str, list[dict[str, Any]]] | None = None,
+        embeddings: tuple[Sequence[str], np.ndarray] | None = None,
+        embedding_node_types: Sequence[str | None] | None = None,
     ) -> ModelVersion:
-        """Écrit une version complète. N'en fait PAS la version servie (cf. promote)."""
+        """Écrit une version complète. N'en fait PAS la version servie (cf. promote).
+        `embeddings` (P3.6) : (node_ids, matrice float32 alignée ligne à ligne)."""
         import torch
 
         prefix = self._version_prefix(version.tenant_id, version.version_id)
@@ -159,6 +174,19 @@ class ModelRegistry:
             self.store.put_bytes(
                 prefix + "neighbors.json", json.dumps(neighbors, sort_keys=True).encode()
             )
+        if embeddings is not None:
+            ids, matrix = embeddings
+            self.store.put_bytes(prefix + "embeddings.npy", _encode_matrix(ids, matrix))
+            self.store.put_bytes(prefix + "embedding_ids.json", json.dumps(list(ids)).encode())
+            if embedding_node_types is not None:
+                if len(embedding_node_types) != len(ids):
+                    raise ValueError(
+                        f"{len(embedding_node_types)} node_type(s) pour {len(ids)} id(s)"
+                    )
+                self.store.put_bytes(
+                    prefix + "embedding_node_types.json",
+                    json.dumps(list(embedding_node_types)).encode(),
+                )
         # EN DERNIER : marque la version comme complète
         self.store.put_bytes(prefix + "manifest.json", version.model_dump_json(indent=2).encode())
         return version
@@ -218,6 +246,35 @@ class ModelRegistry:
             neighbors=json.loads(neighbors_raw) if neighbors_raw is not None else {},
         )
 
+    def load_embeddings(
+        self, tenant_id: str, version_id: str
+    ) -> tuple[list[str], np.ndarray] | None:
+        """(node_ids, matrice) d'une version complète ; None si la version est
+        antérieure à P3.6 (aucun embedding enregistré). Aucun pickle."""
+        import numpy as np
+
+        self.get_version(tenant_id, version_id)  # version complète, sinon VersionNotFoundError
+        prefix = self._version_prefix(tenant_id, version_id)
+        raw_matrix = self.store.get_bytes(prefix + "embeddings.npy")
+        raw_ids = self.store.get_bytes(prefix + "embedding_ids.json")
+        if raw_matrix is None or raw_ids is None:
+            return None
+        matrix = np.load(io.BytesIO(raw_matrix), allow_pickle=False)
+        ids = [str(i) for i in json.loads(raw_ids)]
+        if matrix.ndim != 2 or matrix.shape[0] != len(ids):
+            raise VersionNotFoundError(
+                f"{tenant_id}/{version_id} : embeddings incohérents "
+                f"({matrix.shape} pour {len(ids)} id(s))"
+            )
+        return ids, matrix
+
+    def load_embedding_node_types(self, tenant_id: str, version_id: str) -> list[str | None] | None:
+        """NodeType de chaque ligne d'embeddings (payload Qdrant), None si absent."""
+        raw = self.store.get_bytes(
+            self._version_prefix(tenant_id, version_id) + "embedding_node_types.json"
+        )
+        return None if raw is None else list(json.loads(raw))
+
     def load(self, tenant_id: str, version_id: str | None = None) -> LoadedModel:
         """Charge une version (défaut : la version servie) -- modèle reconstruit en eval()."""
         if version_id is None:
@@ -243,6 +300,17 @@ class ModelRegistry:
         model.load_state_dict(state)
         model.eval()
         return LoadedModel(version=version, model=model, scores=json.loads(scores_raw))
+
+
+def _encode_matrix(ids: Sequence[str], matrix: np.ndarray) -> bytes:
+    import numpy as np
+
+    arr = np.ascontiguousarray(matrix, dtype=np.float32)
+    if arr.ndim != 2 or arr.shape[0] != len(ids):
+        raise ValueError(f"embeddings : {arr.shape} pour {len(ids)} id(s) -- désalignement")
+    buf = io.BytesIO()
+    np.save(buf, arr, allow_pickle=False)
+    return buf.getvalue()
 
 
 class CurrentModelCache:

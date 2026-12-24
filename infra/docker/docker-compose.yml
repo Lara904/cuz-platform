@@ -68,7 +68,9 @@ services:
       retries: 10
 
   qdrant:
-    image: qdrant/qdrant:v1.8.4
+    # P3.6 : >= 1.10 requis (Query API : query_points / query_batch_points). Aligné sur
+    # qdrant-client==1.21.0 (requirements). Passage depuis 1.8.4 : cf. docs/ml-vector-index.md.
+    image: qdrant/qdrant:v1.21.0
     container_name: cuz-qdrant
     ports:
       - "6333:6333"
