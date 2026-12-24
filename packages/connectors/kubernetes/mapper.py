@@ -70,6 +70,16 @@ def _ingress_capability(
     return None if unresolved else False
 
 
+def token_mounted(raw: dict[str, Any]) -> bool | None:
+    """DEC-052 : le jeton du compte de service est-il monté dans le pod ?
+    `automountServiceAccountToken` du pod : false -> non ; true -> oui ; absent -> défaut
+    Kubernetes = oui, SAUF si le compte de service lui-même le désactive (non lu ici :
+    sur-estimation assumée, jamais sous-estimation). None : enregistrement sans le champ."""
+    if "service_account" not in raw:
+        return None
+    return raw.get("automount_token") is not False
+
+
 class KubernetesMapper:
     def __init__(self, tenant_id: str):
         self.tenant_id = tenant_id
@@ -122,6 +132,8 @@ class KubernetesMapper:
                 "is_public_exposed": raw.get("is_public_exposed", False),
                 "phase": raw.get("phase"),
                 "owner_deployment": raw.get("owner_deployment"),
+                "service_account": raw.get("service_account"),
+                "service_account_token_mounted": token_mounted(raw),
                 **_plaintext_secret_attributes(raw),
             },
             {"object_type": "pod"},
@@ -245,6 +257,17 @@ class KubernetesMapper:
             external,
             {"identity_store": "kubernetes", "k8s_subject_kind": kind},
             {"object_type": f"rbac_{kind.lower()}"},
+        )
+
+    def map_runs_as_edge(self, pod: CuzNode, service_account: CuzNode) -> CuzEdge:
+        """Pod -> compte de service dont il peut utiliser le jeton (posée seulement si le
+        jeton est monté) : la compromission du pod donne les droits du compte."""
+        return self._edge(
+            EdgeType.RUNS_AS,
+            pod,
+            service_account,
+            ["kubernetes"],
+            {"token_mounted": True},
         )
 
     def map_has_role_edge(self, subject: CuzNode, grant: CuzNode, raw: dict[str, Any]) -> CuzEdge:

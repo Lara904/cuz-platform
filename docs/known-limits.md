@@ -307,9 +307,15 @@ impersonate (=> `is_admin`), read_secrets, exec_pods, create_workloads, node_pro
 (`dangerous_permissions`). Écartés : bindings d'amorçage recréés par l'API server
 (annotation `rbac.authorization.kubernetes.io/autoupdate: "true"`, ex. system:masters ->
 cluster-admin). Non couverts : `resourceNames` (un droit limité à un objet nommé est compté
-comme un droit sur la ressource : sur-estimation, jamais sous-estimation), lien pod -> compte
-de service (aucun type d'arête), utilisateurs Kubernetes reliés à Entra (aucun identifiant
-commun : jamais de fusion par nom). `K8S_SCAN_RBAC=false` pour ne pas lire le RBAC ; un échec
+comme un droit sur la ressource : sur-estimation, jamais sous-estimation), utilisateurs
+Kubernetes reliés à Entra (aucun identifiant commun : jamais de fusion par nom), appartenance
+implicite des comptes de service aux groupes `system:serviceaccounts*`.
+
+**Pod -> compte de service (`RUNS_AS`).** Posée seulement si le jeton du compte est monté
+dans le pod (`automountServiceAccountToken` du pod différent de `false`). Le réglage du même
+nom porté par le compte de service lui-même n'est pas lu : un jeton désactivé à ce niveau
+est compté comme monté (sur-estimation assumée). Règle **K8S-POD-ADMIN-SA-001** (HIGH,
+Tier 2) : pod qui peut utiliser le jeton d'un compte détenant un rôle `is_admin`. `K8S_SCAN_RBAC=false` pour ne pas lire le RBAC ; un échec
 de lecture fait échouer le scan Kubernetes.
 
 **IAM-PRIV-NO-MFA-001** (CRITICAL, Tier 4) : utilisateur actif dont `has_mfa` vaut

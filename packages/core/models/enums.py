@@ -63,3 +63,5 @@ class EdgeType(StrEnum):
     GOVERNED_BY = "GOVERNED_BY"
     COVERS = "COVERS"
     OWNS = "OWNS"
+    # DEC-052 : pod -> compte de service dont il peut utiliser le jeton (Kubernetes)
+    RUNS_AS = "RUNS_AS"

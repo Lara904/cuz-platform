@@ -41,6 +41,7 @@ n'a été déduite).
 | `CIS-003` service sans owner | 1 | guide | PR ajoutant le tag `owner` |
 | `CIS-011` rôle admin permanent | 1 | guide | PR réduisant la portée du rôle |
 | `K8S-PRIV-001` pod privilégié | 2 | guide | Le changement de SecurityContext peut casser le pod : à tester sur jumeau |
+| `K8S-POD-ADMIN-SA-001` pod sous compte de service admin | 2 | décision (DEC-052) | Changer le compte de service d'un pod peut casser ses appels à l'API : à tester sur jumeau |
 | `IAC-DRIFT-001` dérive IaC | 2 | guide | Resynchroniser a un impact difficile à prévoir à l'aveugle |
 | `ATTACK-PATH-001-PARTIAL` chemin d'attaque | 3 | guide | Plusieurs maillons, impact large : canary + validation humaine |
 | `OAUTH-LATERAL-001` SA OAuth vers PII | 3 | guide | Restreindre un rôle de service peut couper un usage légitime |

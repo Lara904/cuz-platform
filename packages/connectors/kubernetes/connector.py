@@ -139,6 +139,9 @@ class KubernetesConnector(IConnector):
             "is_public_exposed": self._pod_is_public_exposed(pod, services),
             "phase": pod.status.phase,
             "plaintext_secret_env_keys": _plaintext_secret_env_keys(pod),
+            # DEC-052 : identité du pod (compte de service) et montage de son jeton
+            "service_account": getattr(pod.spec, "service_account_name", None) or "default",
+            "automount_token": getattr(pod.spec, "automount_service_account_token", None),
         }
 
     def _resolve_traefik_middleware(

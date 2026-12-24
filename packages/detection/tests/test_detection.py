@@ -24,6 +24,7 @@ def test_rule_count_matches_defined_rules():
         "NET-001",
         "STORAGE-PUBLIC-001",
         "K8S-PRIV-001",
+        "K8S-POD-ADMIN-SA-001",
         "IAM-001",
         "OAUTH-LATERAL-001",
         "IAM-PRIV-NO-MFA-001",

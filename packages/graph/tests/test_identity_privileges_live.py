@@ -17,6 +17,7 @@ from packages.core.models.events import EventType, RawEvent
 from packages.core.models.node import CuzNode
 from packages.detection.rules import make_rule
 from packages.detection.rules.iam import IAM_PRIV_NO_MFA_001, OAUTH_LATERAL_001
+from packages.detection.rules.network import K8S_POD_ADMIN_SA_001
 from packages.graph.writer import UPSERT_EDGE_CYPHER, UPSERT_NODE_CYPHER, GraphWriter
 from packages.ingestion.normalizer import Normalizer
 
@@ -209,6 +210,44 @@ def graph(session):
             },
         ),
     ]
+    # Kubernetes (DEC-052, RUNS_AS) : legacy-job tourne sous le compte « ci », admin du
+    # cluster ; web tourne sous le même compte mais SANS jeton monté ; ci-admin accordé au
+    # compte de service ci
+    raws += [
+        _raw(
+            "kubernetes",
+            {
+                "object_type": "rbac_binding",
+                "binding_kind": "ClusterRoleBinding",
+                "binding_name": "ci-admin",
+                "namespace": None,
+                "namespace_uid": None,
+                "cluster_name": "acmecorp",
+                "role_kind": "ClusterRole",
+                "role_name": "cluster-admin",
+                "role_rules": [{"api_groups": ["*"], "resources": ["*"], "verbs": ["*"]}],
+                "subjects": [{"kind": "ServiceAccount", "name": "ci", "namespace": "production"}],
+            },
+        ),
+    ]
+    for name, automount in (("legacy-job", None), ("web", False)):
+        raws.append(
+            _raw(
+                "kubernetes",
+                {
+                    "object_type": "pod",
+                    "uid": f"uid-{name}",
+                    "name": name,
+                    "namespace": "production",
+                    "namespace_uid": "uid-ns-production",
+                    "cluster_name": "acmecorp",
+                    "node_name": None,
+                    "privileged": name == "legacy-job",
+                    "service_account": "ci",
+                    "automount_token": automount,
+                },
+            )
+        )
     _ingest(session, raws)
     # carol détient la même policy MinIO (cas d'un IAM cloud où un humain reçoit un rôle,
     # ex. P2.20) : branche « données personnelles » de la règle, sans rôle admin
@@ -253,3 +292,12 @@ def test_one_finding_per_user_even_with_several_paths(graph):
 def test_minio_chain_still_feeds_oauth_lateral(graph):
     findings = make_rule(OAUTH_LATERAL_001)(graph, TENANT)
     assert [f.affected_node_names for f in findings] == [["svc-pipeline", "acmecorp-public"]]
+
+
+def test_pod_running_as_admin_service_account_is_flagged(graph):
+    findings = make_rule(K8S_POD_ADMIN_SA_001)(graph, TENANT)
+    assert [f.affected_node_names[:2] for f in findings] == [["legacy-job", "production/ci"]]
+    f = findings[0]
+    assert f.metadata["admin_roles"] == ["cluster-admin @ cluster"]
+    assert f.metadata["pod_privileged"] is True
+    # « web » utilise le même compte mais sans jeton monté : jamais signalé

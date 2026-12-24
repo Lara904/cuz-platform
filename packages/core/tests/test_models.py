@@ -67,7 +67,7 @@ def test_nodetype_from_string():
 
 def test_edgetype_count():
     """23 types d'arêtes : 22 du P0 + OWNS (P1.6)."""
-    assert len(EdgeType) == 23
+    assert len(EdgeType) == 24  # DEC-052 : RUNS_AS
 
 
 def test_edgetype_core_values():

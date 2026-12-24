@@ -224,3 +224,56 @@ def test_same_role_cluster_wide_and_namespaced_gives_distinct_grants(connector):
     assert dev.node_type == NodeType.USER and "has_mfa" not in dev.attributes
     assert not any("system:masters" in nid for nid in nodes)  # amorçage écarté
     assert all(e.source_id in nodes and e.target_id in nodes for e in edges)
+
+
+# ── DEC-052 : pod -> compte de service (RUNS_AS) ───────────────────────────
+def _pod_event(service_account="ci", automount=None, with_field=True):
+    data = {
+        "object_type": "pod",
+        "uid": f"pod-{service_account}-{automount}",
+        "name": f"job-{service_account}",
+        "namespace": "cuz-acmecorp",
+        "namespace_uid": "ns-uid-cuz",
+        "cluster_name": "acmecorp",
+        "node_name": None,
+        "privileged": True,
+    }
+    if with_field:
+        data.update({"service_account": service_account, "automount_token": automount})
+    return connector_mod.KubernetesConnector._wrap(SimpleNamespace(tenant_id=TENANT), "pod", data)
+
+
+def _runs_as(event):
+    out = Normalizer().normalize(event)
+    return {
+        (ne.edge.source_id, ne.edge.target_id)
+        for ne in out
+        if ne.edge and ne.edge.edge_type == EdgeType.RUNS_AS
+    }
+
+
+def test_pod_runs_as_its_service_account_when_token_is_mounted():
+    edges = _runs_as(_pod_event(automount=None))  # défaut Kubernetes : jeton monté
+    assert edges == {("kubernetes:pod-ci-None", "kubernetes:sa/cuz-acmecorp/ci")}
+    # même id que le sujet RBAC : le chemin pod -> compte -> rôle se forme dans le graphe
+
+
+def test_no_link_when_token_is_not_mounted_or_unknown():
+    assert _runs_as(_pod_event(automount=False)) == set()
+    assert _runs_as(_pod_event(with_field=False)) == set()  # ancien connecteur : rien supposé
+
+
+def test_pod_record_reads_service_account_and_automount(connector):
+    spec = SimpleNamespace(
+        containers=[],
+        node_name=None,
+        service_account_name="ci",
+        automount_service_account_token=False,
+    )
+    pod = SimpleNamespace(
+        metadata=SimpleNamespace(name="p", uid="u", labels={}, owner_references=[]),
+        spec=spec,
+        status=SimpleNamespace(phase="Running"),
+    )
+    record = connector._pod_record(pod, "ns", "ns-uid", [])
+    assert record["service_account"] == "ci" and record["automount_token"] is False

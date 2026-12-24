@@ -190,6 +190,17 @@ class Normalizer:
                 results.append(self._wrap(raw, edge=mapper.map_runs_on_edge(pod, cluster)))
                 if data.get("node_name"):
                     results.append(self._wrap(raw, edge=mapper.map_runs_on_edge(pod, server)))
+                # DEC-052 : pod -> compte de service (même id que le sujet RBAC), si jeton monté
+                if pod is not None and pod.attributes.get("service_account_token_mounted"):
+                    sa = self._stamp(
+                        mapper.map_rbac_subject(
+                            {"kind": "ServiceAccount", "name": data["service_account"]},
+                            data["namespace"],
+                        )
+                    )
+                    if sa is not None:
+                        results.append(self._wrap(raw, node=sa))
+                        results.append(self._wrap(raw, edge=mapper.map_runs_as_edge(pod, sa)))
 
             elif obj == "ingress":
                 # CIS-008/012 (DEC-044) : Ingress -> API, rattaché à son namespace comme un pod.
