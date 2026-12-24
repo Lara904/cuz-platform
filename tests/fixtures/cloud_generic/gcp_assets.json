@@ -1,0 +1,73 @@
+{
+ "_comment": "P2.20 (DEC-053) : export Cloud Asset Inventory (stub de portabilit\u00e9).",
+ "assets": [
+  {
+   "name": "//storage.googleapis.com/acmecorp-ml-datasets",
+   "assetType": "storage.googleapis.com/Bucket",
+   "ancestors": [
+    "projects/acmecorp-ml",
+    "organizations/1"
+   ],
+   "resource": {
+    "location": "europe-west1",
+    "data": {}
+   },
+   "iamPolicy": {
+    "bindings": [
+     {
+      "role": "roles/storage.objectViewer",
+      "members": [
+       "allUsers"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "//compute.googleapis.com/projects/acmecorp-ml/zones/europe-west1-b/instances/trainer-1",
+   "assetType": "compute.googleapis.com/Instance",
+   "ancestors": [
+    "projects/acmecorp-ml"
+   ],
+   "resource": {
+    "location": "europe-west1-b",
+    "data": {}
+   }
+  },
+  {
+   "name": "//compute.googleapis.com/projects/acmecorp-ml/global/firewalls/allow-rdp",
+   "assetType": "compute.googleapis.com/Firewall",
+   "ancestors": [
+    "projects/acmecorp-ml"
+   ],
+   "resource": {
+    "location": "global",
+    "data": {
+     "direction": "INGRESS",
+     "sourceRanges": [
+      "0.0.0.0/0"
+     ],
+     "allowed": [
+      {
+       "IPProtocol": "tcp",
+       "ports": [
+        "3389"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "//container.googleapis.com/projects/acmecorp-ml/locations/europe-west1/clusters/gke-ml",
+   "assetType": "container.googleapis.com/Cluster",
+   "ancestors": [
+    "projects/acmecorp-ml"
+   ],
+   "resource": {
+    "location": "europe-west1",
+    "data": {}
+   }
+  }
+ ]
+}

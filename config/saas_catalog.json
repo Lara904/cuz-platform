@@ -1,0 +1,25 @@
+{
+  "_comment": "P2.19 (DEC-053) : table de correspondance domaine / marchand -> éditeur SaaS. Fixture fournie avec le produit, PAS un service de threat intel : un éditeur absent de cette liste n'est pas détecté (limite documentée dans docs/known-limits.md). Domaines : suffixe exact (api.notion.com correspond à notion.com). Marchands : sous-chaîne, sans casse.",
+  "vendors": [
+    {"id": "notion", "product": "Notion", "vendor": "Notion Labs", "category": "note-taking",
+     "domains": ["notion.so", "notion.com"], "merchants": ["notion labs", "notion.so"]},
+    {"id": "figma", "product": "Figma", "vendor": "Figma Inc", "category": "design",
+     "domains": ["figma.com"], "merchants": ["figma"]},
+    {"id": "canva", "product": "Canva", "vendor": "Canva Pty Ltd", "category": "design",
+     "domains": ["canva.com"], "merchants": ["canva"]},
+    {"id": "miro", "product": "Miro", "vendor": "RealtimeBoard Inc", "category": "whiteboard",
+     "domains": ["miro.com"], "merchants": ["miro.com", "realtimeboard"]},
+    {"id": "dropbox", "product": "Dropbox", "vendor": "Dropbox Inc", "category": "file-sharing",
+     "domains": ["dropbox.com", "dropboxapi.com"], "merchants": ["dropbox"]},
+    {"id": "wetransfer", "product": "WeTransfer", "vendor": "WeTransfer BV", "category": "file-sharing",
+     "domains": ["wetransfer.com"], "merchants": ["wetransfer"]},
+    {"id": "slack", "product": "Slack", "vendor": "Slack Technologies", "category": "messaging",
+     "domains": ["slack.com", "slack-edge.com"], "merchants": ["slack"]},
+    {"id": "chatgpt", "product": "ChatGPT", "vendor": "OpenAI", "category": "generative-ai",
+     "domains": ["chatgpt.com", "openai.com"], "merchants": ["openai", "chatgpt"]},
+    {"id": "hrcloud", "product": "HRCloud", "vendor": "HRCloud", "category": "hr",
+     "domains": ["hrcloud.io"], "merchants": ["hrcloud"]},
+    {"id": "paysaas", "product": "PaySaaS", "vendor": "PaySaaS SAS", "category": "payment",
+     "domains": ["paysaas.eu"], "merchants": ["paysaas"]}
+  ]
+}

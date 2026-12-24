@@ -9,12 +9,20 @@ from confluent_kafka import Consumer, Producer
 from neo4j import Session
 
 from packages.core.models.edge import CuzEdge
-from packages.core.models.events import NormalizedEvent
+from packages.core.models.enums import EdgeType
+from packages.core.models.events import NodeRef, NormalizedEvent
 from packages.core.models.node import CuzNode
+from packages.core.scoring import compute_confidence
 from packages.entity_resolution.merger import NodeMerger
 from packages.entity_resolution.owner_linker import OwnerLinker  # NOUVEAU (V3, P1.6)
 from packages.entity_resolution.resolver import DeterministicResolver
 from packages.graph.client import Neo4jClient
+from packages.graph.enrichment import (
+    MatchReport,
+    apply_enrichment,
+    describe_resolution,
+    resolve_match,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +73,11 @@ NATIVE_PROMOTED_KEYS = [
     "auth_required",
     "plaintext_secret",
     "rate_limited",
+    # DEC-053 : clés de rapprochement (pas des drapeaux de sécurité). `upn` permet de relier
+    # un payeur de notes de frais à son compte (P2.19, même convention que owner_linker) ;
+    # `vendor` d'exclure de SHADOW-IT un SaaS déjà déclaré en CMDB sous un autre nom.
+    "upn",
+    "vendor",
 ]
 
 # Neo4j n'accepte pas les maps comme valeur de propriété : la criticité DICT
@@ -182,6 +195,8 @@ class GraphWriter:
         # PipelineConsumer._publish_normalized) : produce() sans on_delivery avalait tout
         # échec de livraison vers cuz.quarantine/cuz.graph.mutations en silence.
         self.mutation_delivery_failures = 0
+        # DEC-053 : bilan des enrichissements / arêtes par correspondance (affiché par run_scan)
+        self.match_report = MatchReport()
 
     def _on_mutation_delivery(self, err: Any, msg: Any) -> None:
         if err is not None:
@@ -306,6 +321,63 @@ class GraphWriter:
         )
         self.producer.poll(0)
 
+    def _resolve_ref(
+        self, session: Session, tenant_id: str, ref: NodeRef
+    ) -> tuple[str | None, str]:
+        if ref.id is not None:
+            return ref.id, ""
+        assert ref.match is not None
+        ids = resolve_match(session, tenant_id, ref.match)
+        if len(ids) == 1:
+            return ids[0], ""
+        return None, describe_resolution(ref.match, ids)
+
+    def _apply_enrichment(self, session: Session, event: NormalizedEvent) -> None:
+        """DEC-053 : exactement un nœud correspond -> enrichi ; aucun -> nœud de repli s'il
+        y en a un (sinon signalé) ; plusieurs -> rien, signalé (jamais tranché au hasard)."""
+        enr = event.enrichment
+        assert enr is not None
+        ids = resolve_match(session, event.tenant_id, enr.target)
+        if len(ids) == 1:
+            apply_enrichment(
+                session, event.tenant_id, ids[0], enr.key, event.source, enr.data, enr.native
+            )
+            self.match_report.add_enriched(enr.key)
+            self._publish_mutation(event)
+            return
+        if not ids and enr.fallback_node is not None:
+            fallback = event.model_copy(update={"node": enr.fallback_node, "enrichment": None})
+            if enr.fallback_node.confidence_score < CONFIDENCE_THRESHOLD:
+                self._quarantine(fallback)
+                return
+            self._upsert_node(session, fallback)
+            self.match_report.add_fallback(enr.key)
+            self._publish_mutation(fallback)
+            return
+        self.match_report.add_unresolved(enr.key, describe_resolution(enr.target, ids))
+
+    def _apply_matched_edge(self, session: Session, event: NormalizedEvent) -> None:
+        me = event.matched_edge
+        assert me is not None
+        source_id, why_s = self._resolve_ref(session, event.tenant_id, me.source)
+        target_id, why_t = self._resolve_ref(session, event.tenant_id, me.target)
+        if source_id is None or target_id is None:
+            self.match_report.add_edge_unresolved(me.edge_type, why_s or why_t)
+            return
+        edge = CuzEdge(
+            tenant_id=event.tenant_id,
+            edge_type=EdgeType(me.edge_type),
+            source_id=source_id,
+            target_id=target_id,
+            confidence_score=compute_confidence(me.sources),
+            freshness_score=1.0,
+            sources=me.sources,
+            attributes=me.attributes,
+        )
+        self._upsert_edge(session, edge)
+        self.match_report.add_edge(me.edge_type)
+        self._publish_mutation(event.model_copy(update={"edge": edge, "matched_edge": None}))
+
     def process_event(self, session: Session, raw_value: bytes) -> None:
         """Traite un NormalizedEvent. Lève une exception en cas d'échec."""
         event = NormalizedEvent.model_validate_json(raw_value.decode())
@@ -318,6 +390,10 @@ class GraphWriter:
         if event.edge:
             self._upsert_edge(session, event.edge)
             self._publish_mutation(event)
+        if event.enrichment:
+            self._apply_enrichment(session, event)
+        if event.matched_edge:
+            self._apply_matched_edge(session, event)
 
     def _dlq(self, tenant_id: str, raw_value: bytes, reason: str) -> bool:
         """Envoie le message en DLQ et attend la confirmation du broker.

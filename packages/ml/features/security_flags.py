@@ -52,6 +52,8 @@ NON_FLAG_PROMOTED_KEYS: frozenset[str] = frozenset(
         "owner_deployment",
         "package_name",
         "retention_years",
+        "upn",  # DEC-053 : clé de rapprochement, pas un attribut de sécurité
+        "vendor",  # DEC-053 : idem
     }
 )
 

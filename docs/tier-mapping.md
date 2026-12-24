@@ -48,6 +48,7 @@ n'a été déduite).
 | `IAM-PRIV-NO-MFA-001` identité privilégiée sans MFA | 4 | décision (DEC-052) | Imposer une policy à un administrateur peut verrouiller l'accès au tenant ; la correction MFA passe par `IAM-001` sur le même compte |
 | `DORA-THIRD-PARTY-001` prestataire sans plan de sortie | 4 | guide | Décision contractuelle, pas technique |
 | `SHADOW-IT-001` actif hors CMDB | 4 | guide | Arbitrage métier : déclarer ou isoler |
+| `SECRET-STALE-001` secret non tourné > 180 j | 4 | décision (DEC-053) | Une rotation doit être coordonnée avec l'application qui consomme le secret, sinon coupure de service |
 | `IAM-OPA-001` humain sans MFA (OPA) | 0 | guide | Doublon d'`IAM-001` côté OPA : information seule |
 | `CIS-004` nœud stale | 0 | décision | Un nœud dont la fraîcheur est tombée sous 0.2 n'appelle aucune remédiation : il faut une alerte immédiate, sans aucun impact. C'est exactement la définition du Tier 0 (« tag/alerte, aucun impact »). Aucune action n'est possible ni utile sur une donnée périmée : le tier ne donne donc aucune autorisation d'agir |
 | `CIS-001`, `CIS-002`, `CIS-005`, `CIS-006`, `CIS-007`, `CIS-008`, `CIS-009`, `CIS-010`, `CIS-012` | 4 | défaut sûr | Le guide ne les classe pas |

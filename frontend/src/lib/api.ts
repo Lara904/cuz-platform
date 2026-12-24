@@ -215,3 +215,29 @@ export async function downloadDoraEsaCsv(tenant: string): Promise<void> {
   a.click();
   window.URL.revokeObjectURL(url);
 }
+
+// ── P2.18 (DEC-053) : mode dégradé par source ────────────────────────────────
+
+export interface FallbackSnapshot {
+  snapshot_id: string;
+  taken_at: string;
+  nodes_of_source: number;
+}
+
+export interface DataSourceStatus {
+  source: string;
+  last_attempt: string | null;
+  last_successful_sync: string | null;
+  last_error: string | null;
+  failing: boolean;
+  /** En échec depuis plus du seuil (CUZ_DEGRADED_AFTER_HOURS) : afficher le dernier snapshot connu */
+  degraded: boolean;
+  data_age_hours: number | null;
+  fallback_snapshot: FallbackSnapshot | null;
+}
+
+export async function fetchDataSourcesStatus(
+  tenant: string,
+): Promise<{ sources: DataSourceStatus[]; degraded: string[] }> {
+  return apiGet(`/api/v1/tenants/${tenant}/data-sources/status`);
+}

@@ -99,7 +99,8 @@ def test_shadow_it_query_uses_the_shared_cmdb_scope():
     cypher = shadow_it.SHADOW_IT_001.cypher
     assert cmdb_scope_condition("n") in cypher
     assert "NOT n.node_type IN ['USER', 'SERVICE_ACCOUNT', 'GROUP', 'ROLE'" in cypher
-    assert "NOT s IN ['manual']" in cypher  # processus saisis à la main : pas « vus »
+    # processus saisis à la main / outil EA : déclaratifs, pas « vus » (DEC-053 : ea_tool)
+    assert "NOT s IN ['manual', 'ea_tool']" in cypher
     assert "n.node_subtype IS NULL" in cypher  # alertes cloud : toujours exclues
 
 
@@ -108,3 +109,23 @@ def test_coverage_counts_on_the_same_scope_as_shadow_it():
     from services.api.routers import coverage
 
     assert cmdb_scope_condition("n") in coverage._COUNTS_CYPHER
+
+
+def test_shadow_it_distinguishes_external_only_from_not_in_cmdb():
+    """DEC-053 (P2.19) : deux niveaux, un SaaS d'un éditeur déjà déclaré en CMDB exclu."""
+    cypher = shadow_it.SHADOW_IT_001.cypher
+    assert "AS shadow_level" in cypher and "'external_only'" in cypher
+    assert "['network_egress', 'expense']" in cypher
+    assert "toLower(d.vendor) = toLower(n.vendor)" in cypher
+    session = MagicMock()
+    session.run.return_value.data.return_value = [
+        {
+            "node_ids": ["saas:notion"],
+            "node_names": ["Notion"],
+            "shadow_level": "external_only",
+            "external_evidence": ["network_egress", "expense"],
+        }
+    ]
+    finding = make_rule(shadow_it.SHADOW_IT_001)(session, "acmecorp")[0]
+    assert finding.metadata["shadow_level"] == "external_only"
+    assert finding.metadata["external_evidence"] == ["network_egress", "expense"]

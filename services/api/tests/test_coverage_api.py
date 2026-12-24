@@ -8,8 +8,8 @@ from services.api.routers import coverage as coverage_router
 TENANT = "acmecorp"
 
 
-def _client(monkeypatch, total: int, in_cmdb: int) -> TestClient:
-    monkeypatch.setattr(coverage_router, "_counts", lambda t: (total, in_cmdb, 9))
+def _client(monkeypatch, total: int, in_cmdb: int, external_only: int = 0) -> TestClient:
+    monkeypatch.setattr(coverage_router, "_counts", lambda t: (total, in_cmdb, 9, external_only))
     app = FastAPI()
     app.include_router(coverage_router.router)
     return TestClient(app)
@@ -45,3 +45,14 @@ def test_coverage_reports_out_of_scope_nodes_separately(monkeypatch):
     )
     assert body["out_of_cmdb_scope"] == 9
     assert "USER" in body["out_of_scope_node_types"]
+
+
+def test_coverage_splits_the_two_shadow_it_levels(monkeypatch):
+    """DEC-053 (P2.19) : vu en interne mais non déclaré != vu seulement de l'extérieur."""
+    body = (
+        _client(monkeypatch, 212, 155, external_only=4)
+        .get(f"/api/v1/tenants/{TENANT}/coverage", headers=_auth())
+        .json()
+    )
+    assert body["not_declared"] == 57
+    assert body["shadow_it"] == {"not_in_cmdb": 53, "external_only": 4}

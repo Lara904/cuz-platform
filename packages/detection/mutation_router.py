@@ -76,7 +76,9 @@ RULE_TRIGGERS: dict[str, Trigger] = {
         node_props=_t("criticality_raw"),
     ),
     "IAC-DRIFT-001": Trigger(node_types=_t("STORAGE", "CONTAINER"), node_props=_t("iac_managed")),
-    "SHADOW-IT-001": Trigger(on_node_created=True),
+    # DEC-053 : `vendor` d'un CI ServiceNow peut faire sortir un SaaS du shadow IT (P2.19)
+    "SHADOW-IT-001": Trigger(on_node_created=True, node_props=_t("vendor")),
+    "SECRET-STALE-001": Trigger(node_props=_t("stale_secret_count")),  # DEC-053 (P2.24)
     "CIS-001": Trigger(node_props=_t("tls_cert_expired")),
     "CIS-002": Trigger(node_props=_t("critical_port_exposed", "is_public")),
     "CIS-003": Trigger(node_types=_t("APPLICATION", "API", "THIRD_PARTY")),
@@ -110,6 +112,16 @@ def _is_relevant(trigger: Trigger, event: NormalizedEvent) -> bool:
         return False
     if event.edge is not None and event.edge.edge_type.value in trigger.edge_types:
         return True
+    enrichment = getattr(event, "enrichment", None)
+    if enrichment is not None:
+        # DEC-053 : un enrichissement change des propriétés natives d'un nœud existant
+        if trigger.node_props & set(enrichment.native):
+            return True
+        if enrichment.fallback_node is not None and (
+            enrichment.fallback_node.node_type.value in trigger.node_types
+            or trigger.on_node_created
+        ):
+            return True
     node = event.node
     if node is None:
         return False

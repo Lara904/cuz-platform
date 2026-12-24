@@ -1,0 +1,425 @@
+{
+ "_comment": "P2.20 (DEC-053) : export des 4 requ\u00eates Azure Resource Graph d'un abonnement AcmeCorp fictif (format objectArray). Sert aux tests ; en direct, CLOUD_GENERIC_PROVIDER=azure interroge le vrai abonnement.",
+ "subscriptions": [
+  {
+   "subscriptionId": "0f1e2d3c-aaaa-bbbb-cccc-000000000001",
+   "name": "AcmeCorp Production",
+   "properties": {
+    "state": "Enabled"
+   }
+  }
+ ],
+ "resources": [
+  {
+   "id": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/resourceGroups/rg-acmecorp-prod/providers/Microsoft.Storage/storageAccounts/acmecorpexports",
+   "name": "acmecorpexports",
+   "type": "Microsoft.Storage/storageAccounts",
+   "kind": null,
+   "location": "westeurope",
+   "resourceGroup": "rg-acmecorp-prod",
+   "subscriptionId": "0f1e2d3c-aaaa-bbbb-cccc-000000000001",
+   "tags": {
+    "env": "prod"
+   },
+   "properties": {
+    "allowBlobPublicAccess": true,
+    "publicNetworkAccess": "Enabled",
+    "supportsHttpsTrafficOnly": true,
+    "minimumTlsVersion": "TLS1_0"
+   }
+  },
+  {
+   "id": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/resourceGroups/rg-acmecorp-prod/providers/Microsoft.Storage/storageAccounts/acmecorplogs",
+   "name": "acmecorplogs",
+   "type": "Microsoft.Storage/storageAccounts",
+   "kind": null,
+   "location": "westeurope",
+   "resourceGroup": "rg-acmecorp-prod",
+   "subscriptionId": "0f1e2d3c-aaaa-bbbb-cccc-000000000001",
+   "tags": {
+    "env": "prod"
+   },
+   "properties": {
+    "allowBlobPublicAccess": false,
+    "publicNetworkAccess": "Disabled",
+    "supportsHttpsTrafficOnly": true,
+    "minimumTlsVersion": "TLS1_2"
+   }
+  },
+  {
+   "id": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/resourceGroups/rg-acmecorp-prod/providers/Microsoft.Network/networkSecurityGroups/nsg-bastion",
+   "name": "nsg-bastion",
+   "type": "Microsoft.Network/networkSecurityGroups",
+   "kind": null,
+   "location": "westeurope",
+   "resourceGroup": "rg-acmecorp-prod",
+   "subscriptionId": "0f1e2d3c-aaaa-bbbb-cccc-000000000001",
+   "tags": {
+    "env": "prod"
+   },
+   "properties": {
+    "securityRules": [
+     {
+      "name": "allow-ssh",
+      "properties": {
+       "direction": "Inbound",
+       "access": "Allow",
+       "sourceAddressPrefix": "*",
+       "destinationPortRange": "22",
+       "priority": 100
+      }
+     },
+     {
+      "name": "allow-https",
+      "properties": {
+       "direction": "Inbound",
+       "access": "Allow",
+       "sourceAddressPrefix": "Internet",
+       "destinationPortRange": "443",
+       "priority": 110
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/resourceGroups/rg-acmecorp-prod/providers/Microsoft.Network/networkSecurityGroups/nsg-app",
+   "name": "nsg-app",
+   "type": "Microsoft.Network/networkSecurityGroups",
+   "kind": null,
+   "location": "westeurope",
+   "resourceGroup": "rg-acmecorp-prod",
+   "subscriptionId": "0f1e2d3c-aaaa-bbbb-cccc-000000000001",
+   "tags": {
+    "env": "prod"
+   },
+   "properties": {
+    "securityRules": [
+     {
+      "name": "allow-internal",
+      "properties": {
+       "direction": "Inbound",
+       "access": "Allow",
+       "sourceAddressPrefix": "10.0.0.0/8",
+       "destinationPortRange": "*",
+       "priority": 100
+      }
+     },
+     {
+      "name": "deny-rdp",
+      "properties": {
+       "direction": "Inbound",
+       "access": "Deny",
+       "sourceAddressPrefix": "*",
+       "destinationPortRange": "3389",
+       "priority": 120
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/resourceGroups/rg-acmecorp-prod/providers/Microsoft.Network/virtualNetworks/vnet-acmecorp",
+   "name": "vnet-acmecorp",
+   "type": "Microsoft.Network/virtualNetworks",
+   "kind": null,
+   "location": "westeurope",
+   "resourceGroup": "rg-acmecorp-prod",
+   "subscriptionId": "0f1e2d3c-aaaa-bbbb-cccc-000000000001",
+   "tags": {
+    "env": "prod"
+   },
+   "properties": {}
+  },
+  {
+   "id": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/resourceGroups/rg-acmecorp-prod/providers/Microsoft.Network/publicIPAddresses/pip-bastion",
+   "name": "pip-bastion",
+   "type": "Microsoft.Network/publicIPAddresses",
+   "kind": null,
+   "location": "westeurope",
+   "resourceGroup": "rg-acmecorp-prod",
+   "subscriptionId": "0f1e2d3c-aaaa-bbbb-cccc-000000000001",
+   "tags": {
+    "env": "prod"
+   },
+   "properties": {}
+  },
+  {
+   "id": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/resourceGroups/rg-acmecorp-prod/providers/Microsoft.Network/networkInterfaces/nic-bastion",
+   "name": "nic-bastion",
+   "type": "Microsoft.Network/networkInterfaces",
+   "kind": null,
+   "location": "westeurope",
+   "resourceGroup": "rg-acmecorp-prod",
+   "subscriptionId": "0f1e2d3c-aaaa-bbbb-cccc-000000000001",
+   "tags": {
+    "env": "prod"
+   },
+   "properties": {}
+  },
+  {
+   "id": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/resourceGroups/rg-acmecorp-prod/providers/Microsoft.Network/networkInterfaces/nic-app-01",
+   "name": "nic-app-01",
+   "type": "Microsoft.Network/networkInterfaces",
+   "kind": null,
+   "location": "westeurope",
+   "resourceGroup": "rg-acmecorp-prod",
+   "subscriptionId": "0f1e2d3c-aaaa-bbbb-cccc-000000000001",
+   "tags": {
+    "env": "prod"
+   },
+   "properties": {}
+  },
+  {
+   "id": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/resourceGroups/rg-acmecorp-prod/providers/Microsoft.Compute/virtualMachines/vm-bastion",
+   "name": "vm-bastion",
+   "type": "Microsoft.Compute/virtualMachines",
+   "kind": null,
+   "location": "westeurope",
+   "resourceGroup": "rg-acmecorp-prod",
+   "subscriptionId": "0f1e2d3c-aaaa-bbbb-cccc-000000000001",
+   "tags": {
+    "env": "prod"
+   },
+   "properties": {
+    "osProfile": {
+     "linuxConfiguration": {
+      "disablePasswordAuthentication": false
+     }
+    }
+   }
+  },
+  {
+   "id": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/resourceGroups/rg-acmecorp-prod/providers/Microsoft.Compute/virtualMachines/vm-app-01",
+   "name": "vm-app-01",
+   "type": "Microsoft.Compute/virtualMachines",
+   "kind": null,
+   "location": "westeurope",
+   "resourceGroup": "rg-acmecorp-prod",
+   "subscriptionId": "0f1e2d3c-aaaa-bbbb-cccc-000000000001",
+   "tags": {
+    "env": "prod"
+   },
+   "properties": {
+    "osProfile": {
+     "linuxConfiguration": {
+      "disablePasswordAuthentication": true
+     }
+    }
+   }
+  },
+  {
+   "id": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/resourceGroups/rg-acmecorp-prod/providers/Microsoft.Compute/disks/vm-bastion_OsDisk",
+   "name": "vm-bastion_OsDisk",
+   "type": "Microsoft.Compute/disks",
+   "kind": null,
+   "location": "westeurope",
+   "resourceGroup": "rg-acmecorp-prod",
+   "subscriptionId": "0f1e2d3c-aaaa-bbbb-cccc-000000000001",
+   "tags": {
+    "env": "prod"
+   },
+   "properties": {}
+  },
+  {
+   "id": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/resourceGroups/rg-acmecorp-prod/providers/Microsoft.Compute/disks/vm-app-01_OsDisk",
+   "name": "vm-app-01_OsDisk",
+   "type": "Microsoft.Compute/disks",
+   "kind": null,
+   "location": "westeurope",
+   "resourceGroup": "rg-acmecorp-prod",
+   "subscriptionId": "0f1e2d3c-aaaa-bbbb-cccc-000000000001",
+   "tags": {
+    "env": "prod"
+   },
+   "properties": {}
+  },
+  {
+   "id": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/resourceGroups/rg-acmecorp-prod/providers/Microsoft.Web/sites/acme-billing-func",
+   "name": "acme-billing-func",
+   "type": "Microsoft.Web/sites",
+   "kind": "functionapp,linux",
+   "location": "westeurope",
+   "resourceGroup": "rg-acmecorp-prod",
+   "subscriptionId": "0f1e2d3c-aaaa-bbbb-cccc-000000000001",
+   "tags": {
+    "env": "prod"
+   },
+   "properties": {}
+  },
+  {
+   "id": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/resourceGroups/rg-acmecorp-prod/providers/Microsoft.Web/sites/acme-portal",
+   "name": "acme-portal",
+   "type": "Microsoft.Web/sites",
+   "kind": "app,linux",
+   "location": "westeurope",
+   "resourceGroup": "rg-acmecorp-prod",
+   "subscriptionId": "0f1e2d3c-aaaa-bbbb-cccc-000000000001",
+   "tags": {
+    "env": "prod"
+   },
+   "properties": {}
+  },
+  {
+   "id": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/resourceGroups/rg-acmecorp-prod/providers/Microsoft.Web/serverFarms/asp-acmecorp",
+   "name": "asp-acmecorp",
+   "type": "Microsoft.Web/serverFarms",
+   "kind": null,
+   "location": "westeurope",
+   "resourceGroup": "rg-acmecorp-prod",
+   "subscriptionId": "0f1e2d3c-aaaa-bbbb-cccc-000000000001",
+   "tags": {
+    "env": "prod"
+   },
+   "properties": {}
+  },
+  {
+   "id": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/resourceGroups/rg-acmecorp-prod/providers/Microsoft.DBforPostgreSQL/flexibleServers/pg-acmecorp-prod",
+   "name": "pg-acmecorp-prod",
+   "type": "Microsoft.DBforPostgreSQL/flexibleServers",
+   "kind": null,
+   "location": "westeurope",
+   "resourceGroup": "rg-acmecorp-prod",
+   "subscriptionId": "0f1e2d3c-aaaa-bbbb-cccc-000000000001",
+   "tags": {
+    "env": "prod"
+   },
+   "properties": {
+    "network": {
+     "publicNetworkAccess": "Enabled"
+    },
+    "publicNetworkAccess": "Enabled"
+   }
+  },
+  {
+   "id": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/resourceGroups/rg-acmecorp-prod/providers/Microsoft.KeyVault/vaults/kv-acmecorp",
+   "name": "kv-acmecorp",
+   "type": "Microsoft.KeyVault/vaults",
+   "kind": null,
+   "location": "westeurope",
+   "resourceGroup": "rg-acmecorp-prod",
+   "subscriptionId": "0f1e2d3c-aaaa-bbbb-cccc-000000000001",
+   "tags": {
+    "env": "prod"
+   },
+   "properties": {}
+  },
+  {
+   "id": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/resourceGroups/rg-acmecorp-prod/providers/Microsoft.ContainerService/managedClusters/aks-acmecorp",
+   "name": "aks-acmecorp",
+   "type": "Microsoft.ContainerService/managedClusters",
+   "kind": null,
+   "location": "westeurope",
+   "resourceGroup": "rg-acmecorp-prod",
+   "subscriptionId": "0f1e2d3c-aaaa-bbbb-cccc-000000000001",
+   "tags": {
+    "env": "prod"
+   },
+   "properties": {}
+  },
+  {
+   "id": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/resourceGroups/rg-acmecorp-prod/providers/Microsoft.Cache/Redis/redis-sessions",
+   "name": "redis-sessions",
+   "type": "Microsoft.Cache/Redis",
+   "kind": null,
+   "location": "westeurope",
+   "resourceGroup": "rg-acmecorp-prod",
+   "subscriptionId": "0f1e2d3c-aaaa-bbbb-cccc-000000000001",
+   "tags": {
+    "env": "prod"
+   },
+   "properties": {}
+  },
+  {
+   "id": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/resourceGroups/NetworkWatcherRG/providers/Microsoft.Network/networkWatchers/NetworkWatcher_westeurope",
+   "name": "NetworkWatcher_westeurope",
+   "type": "Microsoft.Network/networkWatchers",
+   "kind": null,
+   "location": "westeurope",
+   "resourceGroup": "NetworkWatcherRG",
+   "subscriptionId": "0f1e2d3c-aaaa-bbbb-cccc-000000000001",
+   "tags": {
+    "env": "prod"
+   },
+   "properties": {}
+  },
+  {
+   "id": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/resourceGroups/rg-acmecorp-prod/providers/microsoft.insights/components/appi-acmecorp",
+   "name": "appi-acmecorp",
+   "type": "microsoft.insights/components",
+   "kind": null,
+   "location": "westeurope",
+   "resourceGroup": "rg-acmecorp-prod",
+   "subscriptionId": "0f1e2d3c-aaaa-bbbb-cccc-000000000001",
+   "tags": {
+    "env": "prod"
+   },
+   "properties": {}
+  }
+ ],
+ "role_definitions": [
+  {
+   "id": "/providers/Microsoft.Authorization/roleDefinitions/8e3af657-a8ff-443c-a75c-2fe8c4bcb635",
+   "name": "8e3af657-a8ff-443c-a75c-2fe8c4bcb635",
+   "properties": {
+    "roleName": "Owner"
+   }
+  },
+  {
+   "id": "/providers/Microsoft.Authorization/roleDefinitions/acdd72a7-3385-48ef-bd42-f606fba81ae7",
+   "name": "acdd72a7-3385-48ef-bd42-f606fba81ae7",
+   "properties": {
+    "roleName": "Reader"
+   }
+  },
+  {
+   "id": "/providers/Microsoft.Authorization/roleDefinitions/b24988ac-6180-42a0-ab88-20f7382dd24c",
+   "name": "b24988ac-6180-42a0-ab88-20f7382dd24c",
+   "properties": {
+    "roleName": "Contributor"
+   }
+  }
+ ],
+ "role_assignments": [
+  {
+   "id": "ra-1",
+   "subscriptionId": "0f1e2d3c-aaaa-bbbb-cccc-000000000001",
+   "properties": {
+    "principalId": "11111111-0000-0000-0000-00000000d1a7",
+    "principalType": "User",
+    "roleDefinitionId": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/providers/Microsoft.Authorization/roleDefinitions/8e3af657-a8ff-443c-a75c-2fe8c4bcb635",
+    "scope": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001"
+   }
+  },
+  {
+   "id": "ra-2",
+   "subscriptionId": "0f1e2d3c-aaaa-bbbb-cccc-000000000001",
+   "properties": {
+    "principalId": "22222222-0000-0000-0000-0000000c0222",
+    "principalType": "ServicePrincipal",
+    "roleDefinitionId": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/providers/Microsoft.Authorization/roleDefinitions/acdd72a7-3385-48ef-bd42-f606fba81ae7",
+    "scope": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001"
+   }
+  },
+  {
+   "id": "ra-3",
+   "subscriptionId": "0f1e2d3c-aaaa-bbbb-cccc-000000000001",
+   "properties": {
+    "principalId": "33333333-0000-0000-0000-000000000b0b",
+    "principalType": "User",
+    "roleDefinitionId": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/providers/Microsoft.Authorization/roleDefinitions/b24988ac-6180-42a0-ab88-20f7382dd24c",
+    "scope": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/resourceGroups/rg-acmecorp-prod/providers/Microsoft.Storage/storageAccounts/acmecorpexports"
+   }
+  },
+  {
+   "id": "ra-4",
+   "subscriptionId": "0f1e2d3c-aaaa-bbbb-cccc-000000000001",
+   "properties": {
+    "principalId": "44444444-0000-0000-0000-000000000a1c",
+    "principalType": "Group",
+    "roleDefinitionId": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/providers/Microsoft.Authorization/roleDefinitions/acdd72a7-3385-48ef-bd42-f606fba81ae7",
+    "scope": "/subscriptions/0f1e2d3c-aaaa-bbbb-cccc-000000000001/resourceGroups/rg-acmecorp-prod"
+   }
+  }
+ ]
+}

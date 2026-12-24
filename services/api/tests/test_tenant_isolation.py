@@ -60,4 +60,5 @@ def test_all_detection_rules_are_tenant_scoped_covers_every_module():
         "iac",
         "iac_tier1_extra",
         "shadow_it",
+        "secrets",  # DEC-053 (P2.24)
     }

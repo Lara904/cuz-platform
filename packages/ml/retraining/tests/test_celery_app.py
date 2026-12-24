@@ -64,3 +64,26 @@ def test_check_all_tenants_dispatches_one_task_per_configured_tenant(monkeypatch
     monkeypatch.setattr(celery_app.retrain_tenant, "delay", lambda t: sent.append(t))
     assert celery_app.check_all_tenants() == ["acmecorp", "other"]
     assert sent == ["acmecorp", "other"]
+
+
+def test_weekly_graph_snapshot_is_scheduled():
+    """P2.18 (DEC-053) : snapshot hebdomadaire, dimanche 2 h UTC."""
+    entry = celery_app.app.conf.beat_schedule["cuz-graph-snapshot-weekly"]
+    assert entry["task"] == "cuz.snapshot.export_all"
+    assert entry["schedule"].day_of_week == {0} and entry["schedule"].hour == {2}
+
+
+def test_snapshot_task_isolates_tenant_failures(monkeypatch):
+    from packages.snapshots import cli
+
+    monkeypatch.setattr(celery_app, "list_tenants_from_env_or_graph", lambda: ["a", "b"])
+
+    def fake_export(tenant):
+        if tenant == "b":
+            raise RuntimeError("Neo4j indisponible")
+        return {"snapshot_id": "20261227T020000Z"}
+
+    monkeypatch.setattr(cli, "export_tenant", fake_export)
+    result = celery_app.export_all_snapshots()
+    assert result["a"] == "20261227T020000Z"
+    assert result["b"].startswith("échec") and "Neo4j" in result["b"]

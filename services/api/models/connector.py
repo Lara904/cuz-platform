@@ -19,6 +19,14 @@ class ConnectorType(str, Enum):  # noqa: UP042 — str()/format() inchangés vs 
     DATADOG = "datadog"
     TERRAFORM = "terraform"
     MANUAL = "manual"
+    # DEC-053 (P2.19-P2.24)
+    NETWORK_EGRESS = "network_egress"
+    EXPENSE = "expense"
+    CLOUD_GENERIC = "cloud_generic"
+    OBSERVABILITY = "observability"
+    NETWORK_PHYSICAL = "network_physical"
+    EA_TOOL = "ea_tool"
+    SECRETS_MANAGER = "secrets_manager"
 
 
 class ConnectorStatus(str, Enum):  # noqa: UP042 — str()/format() inchangés vs StrEnum

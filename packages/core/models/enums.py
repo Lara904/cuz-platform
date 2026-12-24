@@ -65,3 +65,5 @@ class EdgeType(StrEnum):
     OWNS = "OWNS"
     # DEC-052 : pod -> compte de service dont il peut utiliser le jeton (Kubernetes)
     RUNS_AS = "RUNS_AS"
+    # P2.22 (DEC-053) : lien physique/L2-L3 entre équipements réseau (tables LLDP/CDP, export)
+    CONNECTS_TO = "CONNECTS_TO"

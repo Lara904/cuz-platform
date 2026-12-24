@@ -7,6 +7,9 @@ STRONG_ID_KEYS = {
     "minio": "minio",
     "entra_id": "entra_id",
     "gitea": "gitea",
+    # DEC-053 (P2.19) : un éditeur SaaS du catalogue, vu par les logs réseau ET les notes
+    # de frais, est un seul nœud (sources réunies par le NodeMerger).
+    "saas_catalog": "saas_catalog",
 }
 
 

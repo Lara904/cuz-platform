@@ -60,7 +60,10 @@ RULE_TIER_MAPPING: dict[str, Tier] = {
     # ── Tier 4 : humain uniquement ──────────────────────────────────────────────────────
     "DORA-THIRD-PARTY-001": Tier.TIER_4,  # décision contractuelle, pas technique
     "DORA-CONCENTRATION-001": Tier.TIER_4,  # diversification/plan de continuité, pas technique
-    "SHADOW-IT-001": Tier.TIER_4,  # arbitrage métier (déclarer ou isoler l'actif)
+    "SHADOW-IT-001": Tier.TIER_4,
+    # DEC-053 (P2.24) : une rotation de secret doit être coordonnée avec l'application
+    # (sinon coupure de service) -- jamais automatisée.
+    "SECRET-STALE-001": Tier.TIER_4,  # arbitrage métier (déclarer ou isoler l'actif)
     # ── Tier 0 : information seule ──────────────────────────────────────────────────────
     "IAM-OPA-001": Tier.TIER_0,
     # CIS-004 (nœud stale) : décision explicite, hors guide. Un nœud dont la fraîcheur est tombée sous 0.2

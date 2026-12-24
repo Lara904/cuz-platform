@@ -27,13 +27,24 @@ from packages.detection.rules import (
     iac_tier1_extra,
     iam,
     network,
+    secrets,
     shadow_it,
 )
 from packages.graph.client import Neo4jClient
 
 logger = logging.getLogger(__name__)
 
-ALL_RULE_MODULES = [network, iam, attack_path, dora, cis, iac, iac_tier1_extra, shadow_it]
+ALL_RULE_MODULES = [
+    network,
+    iam,
+    attack_path,
+    dora,
+    cis,
+    iac,
+    iac_tier1_extra,
+    shadow_it,
+    secrets,  # DEC-053 (P2.24)
+]
 
 
 class DetectionRunner:

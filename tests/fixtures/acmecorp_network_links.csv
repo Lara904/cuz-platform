@@ -1,0 +1,13 @@
+local_device,local_port,remote_name,remote_port
+rtr-wan-01,Gi0/0/1,fw-edge-01,wan1
+fw-edge-01,wan1,rtr-wan-01,Gi0/0/1
+fw-edge-01,port1,core-sw-01,Te1/1/1
+core-sw-01,Te1/1/1,fw-edge-01,port1
+core-sw-01,Gi1/0/1,acc-sw-01,ge-0/0/23
+core-sw-01,Gi1/0/2,acc-sw-02,ge-0/0/23
+acc-sw-01,ge-0/0/1,srv-prod-01,eth0
+acc-sw-01,ge-0/0/2,srv-prod-02,eth0
+acc-sw-01,ge-0/0/3,srv-prod-03,eth0
+acc-sw-02,ge-0/0/1,srv-stg-01,eth0
+acc-sw-02,ge-0/0/2,srv-stg-02,eth0
+acc-sw-02,ge-0/0/9,lab-printer-07,eth0

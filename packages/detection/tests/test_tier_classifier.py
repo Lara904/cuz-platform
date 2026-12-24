@@ -103,8 +103,8 @@ def test_there_are_26_classified_rules():
     # P2.10 bis (DEC-004) : +3 règles Cypher (IAM-STALE-ROLE-001, NET-SSH-OPEN-001, CERT-EXPIRED-001)
     # P2.13 (DEC-008) : +1 règle Cypher (DORA-CONCENTRATION-001)
     # DEC-052 : +2 règles Cypher (IAM-PRIV-NO-MFA-001, K8S-POD-ADMIN-SA-001)
-    assert len(registered_rules()) == 27
-    assert len(RULE_TIER_MAPPING) == 32  # 27 Cypher + 5 OPA
+    assert len(registered_rules()) == 28
+    assert len(RULE_TIER_MAPPING) == 33  # 28 Cypher + 5 OPA
 
 
 # ── RÈGLE 7 : seul le Tier 1 s'automatise ───────────────────────────────────

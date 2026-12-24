@@ -106,4 +106,104 @@ def build_connectors(tenant_id: str = TENANT) -> dict[str, Any]:
             )
         except Exception as e:
             logger.warning("Kubernetes ignoré : %s", e)
+    connectors.update(build_exhaustivity_connectors(tenant_id))
+    return connectors
+
+
+def _fixture(env: str, default: str) -> str | None:
+    """Chemin de l'env, sinon la fixture AcmeCorp si elle existe. `none` désactive."""
+    value = os.getenv(env, default)
+    if value.lower() == "none":
+        return None
+    return value if os.path.exists(value) else None
+
+
+def build_exhaustivity_connectors(tenant_id: str = TENANT) -> dict[str, Any]:
+    """DEC-053 : connecteurs P2.19 à P2.24. Les sources sur fichier (logs sortants, notes de
+    frais, export réseau, export EA) prennent par défaut les fixtures AcmeCorp ; les sources
+    vivantes (cloud, Prometheus, Vault) ne sont actives que si leur variable est posée."""
+    connectors: dict[str, Any] = {}
+    egress = _fixture("NETWORK_EGRESS_LOGS", "tests/fixtures/acmecorp_network_egress.csv")
+    if egress:
+        from packages.connectors.network_egress.connector import NetworkEgressConnector
+
+        connectors["network_egress"] = NetworkEgressConnector(tenant_id, egress)
+    expenses = _fixture("EXPENSE_EXPORT", "tests/fixtures/acmecorp_expenses.csv")
+    if expenses:
+        from packages.connectors.expense.connector import ExpenseConnector
+
+        connectors["expense"] = ExpenseConnector(tenant_id, expenses)
+    provider = os.getenv("CLOUD_GENERIC_PROVIDER", "").lower()
+    if provider:
+        try:
+            from packages.connectors.cloud_generic.azure import AzureResourceGraphClient
+            from packages.connectors.cloud_generic.connector import CloudGenericConnector
+
+            fixtures = os.getenv("CLOUD_GENERIC_FIXTURES") or None
+            client = None
+            if provider == "azure" and not fixtures:
+                subs = [s for s in os.getenv("AZURE_SUBSCRIPTION_IDS", "").split(",") if s]
+                client = AzureResourceGraphClient(
+                    os.getenv("ENTRA_TENANT_ID", ""),
+                    os.getenv("ENTRA_CLIENT_ID", ""),
+                    os.getenv("ENTRA_CLIENT_SECRET", ""),
+                    subscriptions=subs,
+                )
+            connectors["cloud_generic"] = CloudGenericConnector(
+                tenant_id, provider, fixtures_path=fixtures, azure_client=client
+            )
+        except Exception as e:
+            logger.warning("Cloud générique ignoré : %s", e)
+    prometheus = os.getenv("PROMETHEUS_URL")
+    if prometheus:
+        from packages.connectors.observability.connector import ObservabilityConnector
+
+        connectors["observability"] = ObservabilityConnector(
+            tenant_id, prometheus, bearer_token=os.getenv("PROMETHEUS_TOKEN", "")
+        )
+    mode = os.getenv("NETWORK_PHYSICAL_MODE", "export").lower()
+    try:
+        from packages.connectors.network_physical.connector import NetworkPhysicalConnector
+
+        if mode == "snmp":
+            from packages.connectors.network_physical.snmp import CliSnmpWalker
+
+            hosts = [h for h in os.getenv("NETWORK_SNMP_HOSTS", "").split(",") if h]
+            connectors["network_physical"] = NetworkPhysicalConnector(
+                tenant_id,
+                "snmp",
+                snmp_hosts=hosts,
+                walker=CliSnmpWalker(os.getenv("NETWORK_SNMP_COMMUNITY", "public")),
+            )
+        elif mode == "export":
+            inventory = _fixture(
+                "NETWORK_INVENTORY_EXPORT", "tests/fixtures/acmecorp_network_inventory.csv"
+            )
+            links = _fixture("NETWORK_LINKS_EXPORT", "tests/fixtures/acmecorp_network_links.csv")
+            if inventory and links:
+                connectors["network_physical"] = NetworkPhysicalConnector(
+                    tenant_id, "export", inventory_path=inventory, links_path=links
+                )
+    except Exception as e:
+        logger.warning("Réseau physique ignoré : %s", e)
+    ea_export = _fixture("EA_EXPORT", "tests/fixtures/acmecorp_ea_export.json")
+    if ea_export:
+        from packages.connectors.ea_tool.connector import EAToolConnector
+
+        connectors["ea_tool"] = EAToolConnector(tenant_id, ea_export)
+    vault_addr, vault_token = os.getenv("ACME_VAULT_ADDR"), os.getenv("ACME_VAULT_SCAN_TOKEN")
+    if vault_addr and vault_token:
+        from packages.connectors.secrets_manager.connector import (
+            DEFAULT_STALE_DAYS,
+            SecretsManagerConnector,
+        )
+        from packages.connectors.secrets_manager.vault import VaultMetadataClient
+
+        connectors["secrets_manager"] = SecretsManagerConnector(
+            tenant_id,
+            VaultMetadataClient(
+                vault_addr, vault_token, mount=os.getenv("ACME_VAULT_KV_MOUNT", "secret")
+            ),
+            stale_days=float(os.getenv("SECRET_STALE_DAYS", str(DEFAULT_STALE_DAYS))),
+        )
     return connectors

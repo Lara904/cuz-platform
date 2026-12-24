@@ -64,3 +64,18 @@ async def mark_failure(tenant_id: str, source: str, error: str) -> None:
         )
     finally:
         await conn.close()
+
+
+async def fetch_statuses(tenant_id: str) -> list[dict[str, object]]:
+    """P2.18 (DEC-053) : statut de chaque source du tenant (mode dégradé, snapshots)."""
+    conn = await _connect()
+    try:
+        await conn.execute(SCHEMA)
+        rows = await conn.fetch(
+            """SELECT source, last_attempt, last_successful_sync, last_error
+               FROM connector_status WHERE tenant_id = $1 ORDER BY source""",
+            tenant_id,
+        )
+    finally:
+        await conn.close()
+    return [dict(r) for r in rows]

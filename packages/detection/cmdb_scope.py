@@ -18,7 +18,8 @@ autre système, jamais la CMDB :
 - CONTRACT : hors code (plan V3 §9).
 
 De même, un nœud vu UNIQUEMENT par une source déclarative (`manual` : processus métier
-chargés à la main, P1.16) n'est pas « vu par une source technique ».
+chargés à la main, P1.16 ; `ea_tool` : outil d'architecture, P2.23) n'est pas « vu par une
+source technique ».
 
 Un NodeType ajouté plus tard est DANS le périmètre par défaut : un oubli se voit (alertes
 en trop), il ne masque jamais un actif.
@@ -36,10 +37,14 @@ NON_CMDB_NODE_TYPES: tuple[str, ...] = (
     NodeType.CRYPTO_ASSET.value,
     NodeType.CONTRACT.value,
 )
-DECLARATIVE_SOURCES: tuple[str, ...] = ("manual",)
+DECLARATIVE_SOURCES: tuple[str, ...] = ("manual", "ea_tool")
+# DEC-053 (P2.19) : sources de découverte EXTERNE (trafic sortant, paiements). Un actif vu
+# uniquement par elles n'est connu d'AUCUNE source interne : shadow IT « au sens Beamy »,
+# plus grave qu'un actif vu techniquement mais simplement non déclaré en CMDB.
+EXTERNAL_DISCOVERY_SOURCES: tuple[str, ...] = ("network_egress", "expense")
 
 
-def _cypher_list(values: tuple[str, ...]) -> str:
+def cypher_list(values: tuple[str, ...]) -> str:
     return "[" + ", ".join(f"'{v}'" for v in values) + "]"
 
 
@@ -47,7 +52,7 @@ def cmdb_scope_condition(var: str = "n") -> str:
     """Condition Cypher : `var` est un actif du périmètre CMDB, vu par une source technique.
     Les alertes/recommandations cloud (`node_subtype`) ne sont pas des actifs."""
     return (
-        f"NOT {var}.node_type IN {_cypher_list(NON_CMDB_NODE_TYPES)} "
+        f"NOT {var}.node_type IN {cypher_list(NON_CMDB_NODE_TYPES)} "
         f"AND {var}.node_subtype IS NULL "
-        f"AND any(s IN {var}.sources WHERE NOT s IN {_cypher_list(DECLARATIVE_SOURCES)})"
+        f"AND any(s IN {var}.sources WHERE NOT s IN {cypher_list(DECLARATIVE_SOURCES)})"
     )

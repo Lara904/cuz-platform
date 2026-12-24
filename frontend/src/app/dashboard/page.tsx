@@ -5,6 +5,7 @@ import { KpiCard } from "./components/KpiCard";
 import { FindingsTable } from "./components/FindingsTable";
 import { FreshnessHeatmap } from "./components/FreshnessHeatmap";
 import { MutationTimeline } from "./components/MutationTimeline";
+import { DegradedSourcesBanner } from "./components/DegradedSourcesBanner";
 import { fetchStats, fetchFindings } from "@/lib/api";
 
 const TENANT = "acmecorp";
@@ -38,6 +39,8 @@ export default function DashboardPage() {
           finding comme « aucun risque ». {stats?.detection_errors?.join(" · ")}.
         </div>
       )}
+
+      <DegradedSourcesBanner tenantId={TENANT} />
 
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
         <KpiCard label="Nœuds total" value={stats?.node_count ?? "---"} loading={statsLoading} color="blue" />

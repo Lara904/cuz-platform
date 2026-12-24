@@ -45,6 +45,10 @@ class ObjectStore(Protocol):
 
     def list_keys(self, prefix: str) -> list[str]: ...
 
+    def delete_key(self, key: str) -> None:
+        """P2.18 (DEC-053) : rétention des snapshots. Absent -> aucune erreur."""
+        ...
+
 
 class LocalObjectStore:
     def __init__(self, root: str | Path) -> None:
@@ -86,6 +90,11 @@ class LocalObjectStore:
                     keys.append(key)
         return sorted(keys)
 
+    def delete_key(self, key: str) -> None:
+        path = self._path(key)
+        if path.is_file():
+            path.unlink()
+
 
 class S3ObjectStore:
     """`client` : instance `minio.Minio` (injectable pour les tests)."""
@@ -118,8 +127,11 @@ class S3ObjectStore:
         objects = self.client.list_objects(self.bucket, prefix=prefix, recursive=True)
         return sorted(str(o.object_name) for o in objects)
 
+    def delete_key(self, key: str) -> None:
+        self.client.remove_object(self.bucket, key)
 
-def object_store_from_env() -> ObjectStore:
+
+def object_store_from_env(bucket: str | None = None, local_dir: str | None = None) -> ObjectStore:
     """Construit le stockage depuis l'environnement (.env) :
 
     CUZ_MODEL_STORE            s3 (défaut) | local
@@ -129,6 +141,9 @@ def object_store_from_env() -> ObjectStore:
     CUZ_MODEL_STORE_BUCKET     défaut cuz-models
     CUZ_MODEL_STORE_SECURE     true|false (défaut false : HTTP local)
 
+    `bucket` / `local_dir` : autre usage du même stockage plateforme (P2.18 : snapshots du
+    graphe dans le bucket `cuz-snapshots`), mêmes identifiants.
+
     Pas d'identifiant par défaut codé en dur : une variable manquante lève une
     erreur explicite plutôt qu'une connexion silencieuse avec un secret de démo.
     """
@@ -137,7 +152,7 @@ def object_store_from_env() -> ObjectStore:
     load_dotenv()
     kind = os.getenv("CUZ_MODEL_STORE", "s3").lower()
     if kind == "local":
-        return LocalObjectStore(os.getenv("CUZ_MODEL_STORE_DIR", "data/models"))
+        return LocalObjectStore(local_dir or os.getenv("CUZ_MODEL_STORE_DIR") or "data/models")
     if kind != "s3":
         raise ValueError(f"CUZ_MODEL_STORE={kind!r} inconnu (attendu : s3 ou local)")
 
@@ -156,4 +171,4 @@ def object_store_from_env() -> ObjectStore:
         secret_key=secret_key,
         secure=os.getenv("CUZ_MODEL_STORE_SECURE", "false").lower() == "true",
     )
-    return S3ObjectStore(client, os.getenv("CUZ_MODEL_STORE_BUCKET", DEFAULT_BUCKET))
+    return S3ObjectStore(client, bucket or os.getenv("CUZ_MODEL_STORE_BUCKET") or DEFAULT_BUCKET)

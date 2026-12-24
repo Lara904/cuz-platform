@@ -1,0 +1,13 @@
+timestamp,source_ip,domain
+2026-11-03T08:12:44Z,10.20.0.21,www.notion.so
+2026-11-03T08:12:45Z,10.20.0.21,api.notion.com
+2026-11-04T09:01:02Z,10.20.0.34,notion.so
+2026-11-12T14:22:10Z,10.20.0.21,www.figma.com
+2026-11-12T14:22:11Z,10.20.0.21,static.figma.com
+2026-11-20T10:05:00Z,10.20.0.40,www.hrcloud.io
+2026-11-20T10:05:03Z,10.20.0.40,api.hrcloud.io
+2026-12-01T16:40:12Z,10.20.0.52,wetransfer.com
+2026-12-01T16:41:30Z,10.20.0.52,download.wetransfer.com
+2026-12-02T11:11:11Z,10.20.0.21,gitea.acmecorp.local
+2026-12-02T11:11:12Z,10.20.0.21,updates.ubuntu.com
+2026-12-03T07:59:59Z,10.20.0.34,notnotion.com

@@ -3,16 +3,28 @@ import uuid
 from typing import Any
 
 from packages.connectors.cloud_detection.mapper import CloudDetectionMapper
+from packages.connectors.cloud_generic.mapper import CloudGenericMapper
+from packages.connectors.cloud_generic.resources import (
+    CloudAccount,
+    CloudResource,
+    CloudRoleAssignment,
+)
 from packages.connectors.crypto_scan.mapper import CryptoScanMapper
+from packages.connectors.ea_tool.mapper import EAToolMapper
 from packages.connectors.entra_id.mapper import EntraIDMapper
+from packages.connectors.expense.mapper import ExpenseMapper
 from packages.connectors.gitea.mapper import GiteaMapper
 from packages.connectors.kubernetes.mapper import KubernetesMapper
 from packages.connectors.minio_connector.mapper import MinIOMapper
+from packages.connectors.network_egress.mapper import NetworkEgressMapper
+from packages.connectors.network_physical.mapper import NetworkPhysicalMapper
+from packages.connectors.observability.mapper import ObservabilityMapper
+from packages.connectors.secrets_manager.mapper import SecretsManagerMapper
 from packages.connectors.servicenow.mapper import ServiceNowMapper
 from packages.connectors.terraform.mapper import TerraformMapper
 from packages.connectors.vuln_scanner.mapper import VulnScannerMapper
 from packages.core.models.edge import CuzEdge
-from packages.core.models.events import NormalizedEvent, RawEvent
+from packages.core.models.events import MatchedEdge, NodeEnrichment, NormalizedEvent, RawEvent
 from packages.core.models.node import CuzNode
 
 
@@ -44,6 +56,21 @@ class Normalizer:
                 self._mappers[key] = VulnScannerMapper(tenant_id)
             elif source == "crypto_scan":
                 self._mappers[key] = CryptoScanMapper(tenant_id)
+            # DEC-053 : P2.19 à P2.24
+            elif source == "network_egress":
+                self._mappers[key] = NetworkEgressMapper(tenant_id)
+            elif source == "expense":
+                self._mappers[key] = ExpenseMapper(tenant_id)
+            elif source == "cloud_generic":
+                self._mappers[key] = CloudGenericMapper(tenant_id)
+            elif source == "observability":
+                self._mappers[key] = ObservabilityMapper(tenant_id)
+            elif source == "network_physical":
+                self._mappers[key] = NetworkPhysicalMapper(tenant_id)
+            elif source == "ea_tool":
+                self._mappers[key] = EAToolMapper(tenant_id)
+            elif source == "secrets_manager":
+                self._mappers[key] = SecretsManagerMapper(tenant_id)
         return self._mappers.get(key)
 
     @staticmethod
@@ -274,10 +301,78 @@ class Normalizer:
                     edge = mapper.map_repo_dependency_edge(repo_node, dep_node)
                     results.append(self._wrap(raw, edge=edge))
 
+        else:
+            results.extend(self._normalize_exhaustivity(raw, mapper))
+
         return results
 
+    def _normalize_exhaustivity(self, raw: RawEvent, mapper: Any) -> list[NormalizedEvent]:
+        """DEC-053 : sources P2.19 à P2.24. Les nœuds SaaS (P2.19) et les nœuds de repli EA
+        (P2.23) portent déjà leur id définitif (indépendant de la source) : pas de _stamp."""
+        out: list[NormalizedEvent] = []
+        obj = raw.raw_data.get("object_type")
+        if raw.source == "network_egress" and obj == "saas_usage":
+            node = mapper.map_usage(raw.raw_data["usage"])
+            if node is not None:
+                out.append(self._wrap(raw, node=node))
+        elif raw.source == "expense" and obj == "saas_subscription":
+            sub = raw.raw_data["subscription"]
+            node = mapper.map_subscription(sub)
+            if node is not None:
+                out.append(self._wrap(raw, node=node))
+                for me in mapper.map_owned_by_edges(node, sub):
+                    out.append(self._wrap(raw, matched_edge=me))
+        elif raw.source == "cloud_generic":
+            record = raw.raw_data["record"]
+            if obj == "cloud_account":
+                out.append(
+                    self._wrap(raw, node=self._stamp(mapper.map_account(CloudAccount(**record))))
+                )
+            elif obj == "cloud_resource":
+                res = CloudResource(**record)
+                node = self._stamp(mapper.map_resource(res))
+                if node is not None:
+                    out.append(self._wrap(raw, node=node))
+                    out.append(self._wrap(raw, edge=mapper.map_containment_edge(res)))
+            elif obj == "cloud_role_assignment":
+                ra = CloudRoleAssignment(**record)
+                grant = self._stamp(mapper.map_role_grant(ra))
+                assert grant is not None
+                out.append(self._wrap(raw, node=grant))
+                out.append(self._wrap(raw, edge=mapper.map_scope_edge(ra, grant)))
+                principal = mapper.map_principal_edge(ra, grant)
+                if principal is not None:
+                    out.append(self._wrap(raw, edge=principal))
+        elif raw.source == "observability" and obj == "scrape_status":
+            out.append(self._wrap(raw, enrichment=mapper.map_scrape_status(raw.raw_data["group"])))
+        elif raw.source == "network_physical" and obj == "network_device":
+            device = raw.raw_data["device"]
+            out.append(self._wrap(raw, node=self._stamp(mapper.map_device(device))))
+            direct, matched = mapper.map_links(device)
+            out += [self._wrap(raw, edge=e) for e in direct]
+            out += [self._wrap(raw, matched_edge=m) for m in matched]
+        elif raw.source == "ea_tool":
+            if obj == "ea_application":
+                out.append(
+                    self._wrap(raw, enrichment=mapper.map_application(raw.raw_data["application"]))
+                )
+            elif obj == "ea_interface":
+                out.append(self._wrap(raw, matched_edge=mapper.map_interface(raw.raw_data)))
+            elif obj == "ea_process_link":
+                out.append(self._wrap(raw, matched_edge=mapper.map_process_link(raw.raw_data)))
+        elif raw.source == "secrets_manager" and obj == "application_secrets":
+            out.append(
+                self._wrap(raw, enrichment=mapper.map_application_secrets(raw.raw_data["group"]))
+            )
+        return out
+
     def _wrap(
-        self, raw: RawEvent, node: CuzNode | None = None, edge: CuzEdge | None = None
+        self,
+        raw: RawEvent,
+        node: CuzNode | None = None,
+        edge: CuzEdge | None = None,
+        enrichment: NodeEnrichment | None = None,
+        matched_edge: MatchedEdge | None = None,
     ) -> NormalizedEvent:
         return NormalizedEvent(
             event_id=str(uuid.uuid4()),
@@ -288,4 +383,6 @@ class Normalizer:
             timestamp=raw.timestamp,
             node=node,
             edge=edge,
+            enrichment=enrichment,
+            matched_edge=matched_edge,
         )

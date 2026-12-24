@@ -1,0 +1,27 @@
+{
+  "_comment": "P2.23 (DEC-053) : export d'exemple d'un outil d'architecture d'entreprise (format générique LeanIX/Ardoq aplati). 11 applications dont 10 portent le nom (à la casse/ponctuation près) d'une application déjà en CMDB ; Legacy Fax Gateway n'existe nulle part ailleurs.",
+  "applications": [
+    {"id": "EA-001", "name": "Backend", "criticality": "mission_critical", "lifecycle": "active", "owner": "Equipe Plateforme"},
+    {"id": "EA-002", "name": "Frontend", "criticality": "business_critical", "lifecycle": "active", "owner": "Equipe Web"},
+    {"id": "EA-003", "name": "Data Pipeline", "criticality": "business_operational", "lifecycle": "active", "owner": "Equipe Data"},
+    {"id": "EA-004", "name": "Billing API", "criticality": "mission_critical", "lifecycle": "active", "owner": "Equipe Finance IT"},
+    {"id": "EA-005", "name": "CRM Core", "criticality": "business_critical", "lifecycle": "phase_out", "owner": "Equipe Ventes IT"},
+    {"id": "EA-006", "name": "Reporting", "criticality": "administrative", "lifecycle": "active", "owner": "Equipe Data"},
+    {"id": "EA-007", "name": "Auth Gateway", "criticality": "mission_critical", "lifecycle": "active", "owner": "Equipe Plateforme"},
+    {"id": "EA-008", "name": "Notification SVC", "criticality": "business_operational", "lifecycle": "active", "owner": "Equipe Plateforme"},
+    {"id": "EA-009", "name": "Identity Sync", "criticality": "business_critical", "lifecycle": "active", "owner": "Equipe IAM"},
+    {"id": "EA-010", "name": "Acme Customer Portal", "criticality": "mission_critical", "lifecycle": "active", "owner": "Direction Client"},
+    {"id": "EA-011", "name": "Legacy Fax Gateway", "criticality": "administrative", "lifecycle": "end_of_life", "owner": "Equipe Infra"}
+  ],
+  "interfaces": [
+    {"from": "EA-002", "to": "EA-001", "data_object": "commandes client", "protocol": "REST"},
+    {"from": "EA-001", "to": "EA-004", "data_object": "factures", "protocol": "REST"},
+    {"from": "EA-001", "to": "EA-007", "data_object": "jetons d'authentification", "protocol": "OIDC"},
+    {"from": "EA-004", "to": "EA-006", "data_object": "chiffre d'affaires", "frequency": "daily", "protocol": "SFTP"},
+    {"from": "EA-011", "to": "EA-008", "data_object": "accusés de réception", "protocol": "SMTP"}
+  ],
+  "process_links": [
+    {"application": "EA-004", "process": "Facturation interne"},
+    {"application": "EA-010", "process": "Paiement client"}
+  ]
+}

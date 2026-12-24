@@ -122,11 +122,16 @@ def seen_identifiers(normalized_events: Iterable[Any]) -> tuple[set[str], set[st
     ext: set[str] = set()
     for ev in normalized_events:
         node = getattr(ev, "node", None)
-        if node is None:
-            continue
-        ids.add(node.id)
-        if node.external_id:
-            ext.add(node.external_id)
+        enrichment = getattr(ev, "enrichment", None)
+        # DEC-053 : le nœud de repli d'un enrichissement (ex. application EA inconnue
+        # ailleurs) appartient à la source qui l'émet : il doit compter comme « vu ».
+        fallback = getattr(enrichment, "fallback_node", None) if enrichment else None
+        for candidate in (node, fallback):
+            if candidate is None:
+                continue
+            ids.add(candidate.id)
+            if candidate.external_id:
+                ext.add(candidate.external_id)
     return ids, ext
 
 

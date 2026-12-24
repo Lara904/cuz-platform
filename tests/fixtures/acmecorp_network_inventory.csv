@@ -1,0 +1,6 @@
+hostname,role,vendor,model,os_version,mgmt_ip,serial,site
+rtr-wan-01,router,Cisco,ISR4331,IOS-XE 17.9.4,10.99.0.1,FDO2231A0AA,Paris-DC1
+fw-edge-01,firewall,Fortinet,FortiGate-100F,FortiOS 7.2.8,10.99.0.2,FG100FTK22001234,Paris-DC1
+core-sw-01,switch,Cisco,C9300-48P,IOS-XE 17.9.4,10.99.0.10,FOC2410X0BB,Paris-DC1
+acc-sw-01,switch,Juniper,EX2300-24T,Junos 21.4R3,10.99.0.21,JW3619AN0001,Paris-DC1
+acc-sw-02,switch,Juniper,EX2300-24T,Junos 21.4R3,10.99.0.22,JW3619AN0002,Paris-DC1

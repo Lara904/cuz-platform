@@ -14,6 +14,12 @@ DEFAULT_SOURCE_WEIGHTS: dict[str, float] = {
     "cloud_detection": 0.85,  # alertes Defender (même ordre que sentinel)
     "vuln_scanner": 0.85,  # scanner de vulnérabilités (même ordre que cloud_detection)
     "crypto_scan": 0.85,  # P2.16 : scan TLS/certificats, observation réseau directe
+    # DEC-053 (P2.19-P2.24)
+    "network_egress": 0.80,  # logs DNS/proxy : observation réelle, rapprochement par catalogue
+    "expense": 0.75,  # notes de frais : indirect (un paiement n'est pas un usage)
+    "cloud_generic": 0.95,  # API d'inventaire du provider (Resource Graph, Config, Asset Inv.)
+    "network_physical": 0.85,  # SNMP/LLDP ou export fabricant
+    "ea_tool": 0.80,  # déclaratif (architecture d'entreprise), comparable à la CMDB
     "manual": 0.80,  # saisie humaine (ex: BIA, processus métier) — comparable à la CMDB
 }
 

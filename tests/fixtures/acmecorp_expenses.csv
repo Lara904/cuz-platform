@@ -1,0 +1,8 @@
+date,merchant,amount,currency,employee
+2026-09-05,NOTION LABS INC,96.00,EUR,djana.dev@acmecorp.example
+2026-10-05,NOTION LABS INC,96.00,EUR,djana.dev@acmecorp.example
+2026-11-05,NOTION LABS INC,96.00,EUR,djana.dev@acmecorp.example
+2026-10-14,CANVA* SUBSCRIPTION,119.99,EUR,bob@acmecorp.example
+2026-11-14,CANVA* SUBSCRIPTION,119.99,EUR,bob@acmecorp.example
+2026-11-21,FIGMA ONE-OFF WORKSHOP,45.00,EUR,alice@acmecorp.example
+2026-11-22,RESTAURANT LE MIDI,38.50,EUR,alice@acmecorp.example

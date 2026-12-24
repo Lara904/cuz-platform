@@ -322,3 +322,53 @@ de lecture fait échouer le scan Kubernetes.
 explicitement `false`, qui détient (directement ou via un groupe) un rôle `is_admin` ou un rôle
 ouvrant une ressource `contains_pii`. Une identité dont le MFA est inconnu (utilisateur
 Kubernetes) n'est jamais supposée sans MFA.
+
+## Exhaustivité des sources : P2.18 à P2.24 (DEC-053)
+
+Ces sous-phases prouvent que l'architecture absorbe chaque FAMILLE de source de la vision
+produit, sur un outil représentatif et un périmètre de test (plan, encadré P2.20-24). Ce n'est
+pas une couverture commerciale de tous les éditeurs.
+
+**Enrichissement et arêtes par correspondance (socle commun).**
+- Un nœud existant n'est enrichi, ou relié, que si EXACTEMENT un nœud correspond (nom, type,
+  éventuellement UPN ou source). Zéro ou plusieurs : rien n'est écrit, c'est compté dans le
+  bilan de `run_scan.py` (« Correspondances — … non résolu(s) »).
+- Les enrichissements vivent dans `n.enrichments` (JSON par clé) et quelques propriétés natives
+  en liste blanche (`ENRICHMENT_NATIVE_KEYS`) : un rescan de la source propriétaire ne les
+  efface pas, mais ils ne sont pas non plus retirés si la source d'enrichissement disparaît
+  (horodatage `enriched_at` dans chaque entrée).
+- Au premier scan d'un graphe vide, une correspondance peut viser un nœud pas encore écrit
+  (ordre des partitions Kafka) : non résolue à ce scan, résolue au suivant.
+- Le GNN ne voit pas les enrichissements (il lit `attributes`) : choix assumé, les signaux
+  d'enrichissement passent par les règles.
+
+**P2.18 snapshot / mode dégradé.** Une source en panne ne fait rien disparaître du graphe
+(DEC-048) : le mode dégradé rend visible que ses données datent du dernier scan réussi et
+pointe le dernier snapshot. `run_scan.py` n'alimente `connector_status` que si `DATABASE_URL`
+est défini. Snapshot = JSON gzip, pas Parquet.
+
+**P2.19 shadow IT réseau / finance.** Détection limitée aux éditeurs du catalogue
+`config/saas_catalog.json` (pas de threat intel tiers) ; applications installées localement
+non vues (il faudrait un agent poste). Un paiement prouve un abonnement, pas un usage.
+
+**P2.20 cloud public.** Azure en profondeur (Resource Graph : ressources + attributions RBAC) ;
+AWS (Config) et GCP (Asset Inventory) en stubs sur fixtures, sans IAM. Exposition d'un compte
+de stockage Azure : on lit `allowBlobPublicAccess`, pas l'ACL de chaque conteneur (plan de
+données) -- `is_public` n'est jamais supposé. Groupes de ressources rattachés au compte.
+
+**P2.21 observabilité.** Rattachement par labels Prometheus (`node`, `pod`) ou nom d'hôte de
+`instance` ; une cible désignée par une IP seule n'est pas rattachée. Les ~80 serveurs CMDB
+d'AcmeCorp sont fictifs : le périmètre de test est le cluster k3d.
+
+**P2.22 réseau physique.** SNMP v2c (OID standard, LLDP) via `snmpbulkwalk`, ou export
+fabricant (CSV). Pas de SNMPv3 ni de MIB propriétaire. AcmeCorp n'a pas d'équipement réel :
+export fictif.
+
+**P2.23 outil EA.** Rapprochement par nom normalisé (casse, espaces, tirets, points). Une
+application EA inconnue devient un nœud `ea_tool` (déclaratif, hors SHADOW-IT) ; si elle
+apparaît plus tard dans la CMDB sous un autre nom, c'est la résolution probabiliste (P2.5) qui
+propose la paire à la validation humaine (P2.6).
+
+**P2.24 gestionnaire de secrets.** Vault KV v2, métadonnées seulement (jamais `secret/data`,
+vérifié par test). Rattachement par convention de chemin `secret/<application>/...`. Âge =
+date de la version courante. Pas de lecture des moteurs dynamiques (database, PKI).

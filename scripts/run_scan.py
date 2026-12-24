@@ -45,6 +45,23 @@ BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
 SeenBySource = dict[str, tuple[set[str], set[str]]]
 
 
+async def _record_status(name: str, error: str | None) -> None:
+    """P2.18 (DEC-053) : statut par source dans connector_status (mode dégradé du dashboard).
+    Best effort : PostgreSQL injoignable ne bloque pas le scan, mais c'est signalé."""
+    if not os.getenv("DATABASE_URL"):
+        return
+    from packages.ingestion import status
+
+    try:
+        await status.init_status_db()
+        if error is None:
+            await status.mark_success(TENANT, name)
+        else:
+            await status.mark_failure(TENANT, name, error)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("[%s] statut non enregistré (PostgreSQL) : %s", name, e)
+
+
 async def publish_raw(connectors: dict) -> tuple[int, SeenBySource]:
     """Étape 1 : chaque connecteur publie ses RawEvents sur cuz.raw.{tenant}.
 
@@ -61,7 +78,9 @@ async def publish_raw(connectors: dict) -> tuple[int, SeenBySource]:
             raw_events = await connector.pull_full()
         except Exception as e:
             logger.warning("[%s] pull_full() échoué : %s", name, e)
+            await _record_status(name, str(e))
             continue
+        await _record_status(name, None)
         normalized = []
         for raw in raw_events:
             producer.publish(raw)
@@ -152,9 +171,12 @@ def main() -> None:
     PipelineConsumer(bootstrap_servers=BOOTSTRAP, group_id="cuz-ingestion-v2").run(
         TENANT, idle_timeout=args.idle_timeout
     )
-    GraphWriter(bootstrap_servers=BOOTSTRAP, group_id="cuz-graph-writer-v2").run(
-        TENANT, idle_timeout=args.idle_timeout
-    )
+    writer = GraphWriter(bootstrap_servers=BOOTSTRAP, group_id="cuz-graph-writer-v2")
+    writer.run(TENANT, idle_timeout=args.idle_timeout)
+    # DEC-053 : enrichissements et arêtes par correspondance (P2.19-P2.24), y compris ce
+    # qui n'a PAS pu être rattaché -- jamais deviné, toujours compté
+    for line in writer.match_report.lines():
+        logger.info("Correspondances — %s", line)
 
     if not args.no_presence:
         with Neo4jClient.get_driver().session() as session:

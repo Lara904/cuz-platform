@@ -1,0 +1,82 @@
+{
+ "_comment": "P2.20 (DEC-053) : r\u00e9sultats AWS Config select_resource_config (stub de portabilit\u00e9).",
+ "results": [
+  {
+   "accountId": "123456789012",
+   "accountAlias": "acmecorp-aws",
+   "resourceId": "acmecorp-public-assets",
+   "resourceName": "acmecorp-public-assets",
+   "resourceType": "AWS::S3::Bucket",
+   "awsRegion": "eu-west-3",
+   "arn": "arn:aws:s3:::acmecorp-public-assets",
+   "supplementaryConfiguration": {
+    "PublicAccessBlockConfiguration": {
+     "blockPublicAcls": false,
+     "ignorePublicAcls": false,
+     "blockPublicPolicy": false,
+     "restrictPublicBuckets": false
+    },
+    "BucketPolicy": {
+     "policyStatus": {
+      "isPublic": true
+     }
+    }
+   },
+   "tags": [
+    {
+     "key": "env",
+     "value": "prod"
+    }
+   ]
+  },
+  {
+   "accountId": "123456789012",
+   "resourceId": "i-0abc",
+   "resourceName": "api-server-1",
+   "resourceType": "AWS::EC2::Instance",
+   "awsRegion": "eu-west-3",
+   "arn": "arn:aws:ec2:eu-west-3:123456789012:instance/i-0abc"
+  },
+  {
+   "accountId": "123456789012",
+   "resourceId": "sg-0ssh",
+   "resourceName": "sg-ssh-world",
+   "resourceType": "AWS::EC2::SecurityGroup",
+   "awsRegion": "eu-west-3",
+   "arn": "arn:aws:ec2:eu-west-3:123456789012:security-group/sg-0ssh",
+   "configuration": {
+    "ipPermissions": [
+     {
+      "ipProtocol": "tcp",
+      "fromPort": 22,
+      "toPort": 22,
+      "ipRanges": [
+       {
+        "cidrIp": "0.0.0.0/0"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "accountId": "123456789012",
+   "resourceId": "db-orders",
+   "resourceName": "db-orders",
+   "resourceType": "AWS::RDS::DBInstance",
+   "awsRegion": "eu-west-3",
+   "arn": "arn:aws:rds:eu-west-3:123456789012:db:db-orders",
+   "configuration": {
+    "publiclyAccessible": false
+   }
+  },
+  {
+   "accountId": "123456789012",
+   "resourceId": "fn-resize",
+   "resourceName": "fn-resize",
+   "resourceType": "AWS::Lambda::Function",
+   "awsRegion": "eu-west-3",
+   "arn": "arn:aws:lambda:eu-west-3:123456789012:function:fn-resize"
+  }
+ ]
+}

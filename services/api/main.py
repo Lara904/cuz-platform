@@ -31,6 +31,7 @@ from services.api.routers import (
     health,
     ml_embeddings,
     ml_models,
+    snapshots,
     tenant_onboarding,
     tenants,
     webhooks,
@@ -114,6 +115,7 @@ app.include_router(audit.router)
 app.include_router(dora_compliance.router)
 app.include_router(ml_models.router)
 app.include_router(ml_embeddings.router)
+app.include_router(snapshots.router)  # P2.18 (DEC-053)
 
 
 @app.get("/", tags=["root"])

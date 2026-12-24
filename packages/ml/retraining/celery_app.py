@@ -35,6 +35,7 @@ from contextlib import AbstractContextManager, contextmanager
 from typing import Any
 
 from celery import Celery
+from celery.schedules import crontab
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -53,7 +54,12 @@ app.conf.update(
         "cuz-gnn-retrain-check": {
             "task": "cuz.ml.check_all_tenants",
             "schedule": CHECK_INTERVAL_SECONDS,
-        }
+        },
+        # P2.18 (DEC-053) : snapshot hebdomadaire du graphe de chaque tenant (dimanche 2 h UTC)
+        "cuz-graph-snapshot-weekly": {
+            "task": "cuz.snapshot.export_all",
+            "schedule": crontab(minute=0, hour=2, day_of_week=0),
+        },
     },
 )
 
@@ -177,3 +183,19 @@ def check_all_tenants() -> list[str]:
     for tenant_id in tenants:
         retrain_tenant.delay(tenant_id)
     return tenants
+
+
+@app.task(name="cuz.snapshot.export_all")  # type: ignore[untyped-decorator, misc, unused-ignore]
+def export_all_snapshots() -> dict[str, str]:
+    """P2.18 (DEC-053) : un snapshot par tenant. Un tenant en échec n'empêche pas les autres ;
+    l'échec est rendu dans le résultat de la tâche, jamais avalé."""
+    from packages.snapshots.cli import export_tenant
+
+    results: dict[str, str] = {}
+    for tenant_id in list_tenants_from_env_or_graph():
+        try:
+            results[tenant_id] = export_tenant(tenant_id)["snapshot_id"]
+        except Exception as e:  # noqa: BLE001
+            logger.error("snapshot %s en échec : %s", tenant_id, e)
+            results[tenant_id] = f"échec : {e}"
+    return results
