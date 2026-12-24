@@ -107,7 +107,7 @@ def add_vulnerable_package_json():
 
 
 def create_gitea_token():
-    print("\n── Token API pour svc-pipeline (scénario OAUTH-LATERAL-001) ──")
+    print("\n── Token API Gitea pour svc-pipeline (n'alimente PAS OAUTH-LATERAL-001 : cf. setup_minio_iam.py, DEC-049) ──")
 
     # Créer l'utilisateur svc-pipeline s'il n'existe pas
     r = requests.post(

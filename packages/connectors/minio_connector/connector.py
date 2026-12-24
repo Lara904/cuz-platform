@@ -6,21 +6,52 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Any
 
-from minio import Minio
+from minio import Minio, MinioAdmin
+from minio.credentials.providers import StaticProvider
 
+from packages.connectors.minio_connector.iam import parse_policy_document, split_policy_names
 from packages.connectors.minio_connector.mapper import MinIOMapper
 from packages.core.interfaces.connector import IConnector
 from packages.core.models.events import EventType, RawEvent
 
 
+class MinIOIAMScanError(RuntimeError):
+    """Lecture IAM impossible : le scan MinIO échoue explicitement (jamais un inventaire
+    IAM vide présenté comme complet -- la réconciliation de présence, DEC-048, en
+    déduirait que tous les comptes ont disparu)."""
+
+
 class MinIOConnector(IConnector):
+    """Buckets (P1.2) + accès IAM (DEC-049) : utilisateurs MinIO, policies attachées
+    directement ou via un groupe, et les buckets que ces policies ouvrent.
+
+    `scan_iam=False` (MINIO_SCAN_IAM=false) : buckets seuls, pour un compte de lecture
+    sans droits d'administration -- choix de déploiement explicite."""
+
     def __init__(
-        self, tenant_id: str, endpoint: str, access_key: str, secret_key: str, secure: bool = False
+        self,
+        tenant_id: str,
+        endpoint: str,
+        access_key: str,
+        secret_key: str,
+        secure: bool = False,
+        scan_iam: bool = True,
+        admin_client: Any = None,
     ):
         self.tenant_id = tenant_id
         self.client = Minio(endpoint, access_key=access_key, secret_key=secret_key, secure=secure)
         self.mapper = MinIOMapper(tenant_id)
         self.endpoint = endpoint
+        self.scan_iam = scan_iam
+        self.admin: Any = admin_client or (
+            MinioAdmin(
+                endpoint=endpoint,
+                credentials=StaticProvider(access_key, secret_key),
+                secure=secure,
+            )
+            if scan_iam
+            else None
+        )
 
     async def test_connection(self) -> bool:
         try:
@@ -102,7 +133,66 @@ class MinIOConnector(IConnector):
                     raw_data=raw,
                 )
             )
+        if self.scan_iam:
+            # Après les buckets : les arêtes ALLOWS visent des buckets déjà publiés (un
+            # bucket absent au moment de l'écriture est rattrapé au scan suivant).
+            events.extend(self._iam_events([b.name for b in buckets]))
         return events
+
+    def _iam_events(self, known_buckets: list[str]) -> list[RawEvent]:
+        admin = self.admin
+        if admin is None:
+            raise MinIOIAMScanError("lecture IAM demandée sans client d'administration")
+        try:
+            users: dict[str, Any] = json.loads(admin.user_list() or "{}")
+            group_names: list[str] = json.loads(admin.group_list() or "[]") or []
+            group_policies: dict[str, list[str]] = {}
+            for group in group_names:
+                info = json.loads(admin.group_info(group))
+                if info.get("status", "enabled") == "enabled":
+                    group_policies[group] = split_policy_names(info.get("policy"))
+            documents: dict[str, dict[str, Any]] = {}
+
+            def document(name: str) -> dict[str, Any]:
+                if name not in documents:
+                    documents[name] = parse_policy_document(admin.policy_info(name))
+                return documents[name]
+
+            events = []
+            for access_key, info in sorted(users.items()):
+                granted: list[tuple[str, str]] = [
+                    (name, "direct") for name in split_policy_names(info.get("policyName"))
+                ]
+                for group in info.get("memberOf") or []:
+                    granted += [(name, f"group:{group}") for name in group_policies.get(group, [])]
+                raw = {
+                    "object_type": "iam_user",
+                    "access_key": access_key,
+                    "status": info.get("status", "enabled"),
+                    "member_of": list(info.get("memberOf") or []),
+                    "policies": [
+                        {"name": name, "granted_via": via, "document": document(name)}
+                        for name, via in granted
+                    ],
+                    "known_buckets": known_buckets,
+                    "endpoint": self.endpoint,
+                }
+                events.append(
+                    RawEvent(
+                        event_id=str(uuid.uuid4()),
+                        tenant_id=self.tenant_id,
+                        source="minio",
+                        event_type=EventType.NODE_CREATED,
+                        timestamp=datetime.now(UTC),
+                        raw_data=raw,
+                    )
+                )
+            return events
+        except Exception as e:
+            raise MinIOIAMScanError(
+                f"lecture IAM MinIO impossible ({type(e).__name__}: {e}) -- droits "
+                "d'administration requis, ou MINIO_SCAN_IAM=false pour ne lire que les buckets"
+            ) from e
 
     async def subscribe_events(self) -> AsyncIterator[RawEvent]:
         while True:

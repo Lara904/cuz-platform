@@ -14,8 +14,10 @@ RETURN [u.id] AS node_ids, [u.name] AS node_names
 """,
 )
 
-# Dépend de HAS_ROLE / ALLOWS, non produites en Phase 1 : ne matchera pas
-# tant que P2.1 (Kubernetes / IAM cloud) n'est pas livré.
+# DEC-049 : HAS_ROLE / ALLOWS sont produites par l'IAM MinIO (compte -> policy ->
+# bucket, packages/connectors/minio_connector/iam.py). Avant, aucune source ne les
+# produisait : la règle ne pouvait se déclencher sur aucun graphe réel. Un futur
+# connecteur IAM cloud (P2.20, AWS IAM) produit la même chaîne sans changer la règle.
 OAUTH_LATERAL_001 = RuleSpec(
     rule_id="OAUTH-LATERAL-001",
     severity="HIGH",

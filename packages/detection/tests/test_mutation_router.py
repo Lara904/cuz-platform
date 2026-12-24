@@ -117,8 +117,11 @@ def test_triggers_cover_every_type_cited_in_rule_cypher():
         cypher = fn.spec.cypher  # type: ignore[attr-defined]
         trigger = RULE_TRIGGERS[rule_id]
         node_types = set(re.findall(r"node_type:\s*'(\w+)'", cypher))
-        for group in re.findall(r"node_type IN \[([^\]]*)\]", cypher):
-            node_types |= set(re.findall(r"'(\w+)'", group))
+        # Une liste d'EXCLUSION (`NOT n.node_type IN [...]`, cf. cmdb_scope.py) ne cite pas
+        # de type déclencheur : seule une inclusion doit figurer dans le trigger.
+        for negated, group in re.findall(r"(NOT\s+\w+\.)?node_type IN \[([^\]]*)\]", cypher):
+            if not negated:
+                node_types |= set(re.findall(r"'(\w+)'", group))
         edge_types = set(re.findall(r"edge_type:\s*'(\w+)'", cypher))
         assert node_types <= trigger.node_types, (rule_id, node_types - trigger.node_types)
         assert edge_types <= trigger.edge_types, (rule_id, edge_types - trigger.edge_types)

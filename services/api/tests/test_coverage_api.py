@@ -9,7 +9,7 @@ TENANT = "acmecorp"
 
 
 def _client(monkeypatch, total: int, in_cmdb: int) -> TestClient:
-    monkeypatch.setattr(coverage_router, "_counts", lambda t: (total, in_cmdb))
+    monkeypatch.setattr(coverage_router, "_counts", lambda t: (total, in_cmdb, 9))
     app = FastAPI()
     app.include_router(coverage_router.router)
     return TestClient(app)
@@ -35,3 +35,13 @@ def test_coverage_is_null_on_empty_tenant(monkeypatch):
         _client(monkeypatch, 0, 0).get(f"/api/v1/tenants/{TENANT}/coverage", headers=_auth()).json()
     )
     assert body["cmdb_coverage_pct"] is None
+
+
+def test_coverage_reports_out_of_scope_nodes_separately(monkeypatch):
+    body = (
+        _client(monkeypatch, 212, 155)
+        .get(f"/api/v1/tenants/{TENANT}/coverage", headers=_auth())
+        .json()
+    )
+    assert body["out_of_cmdb_scope"] == 9
+    assert "USER" in body["out_of_scope_node_types"]
