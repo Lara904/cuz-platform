@@ -2,6 +2,12 @@
 from datetime import UTC, datetime
 from typing import Any
 
+from packages.connectors.kubernetes.rbac import (
+    dangerous_permissions,
+    grant_external_id,
+    is_admin,
+    subject_external_id,
+)
 from packages.core.models.edge import CuzEdge
 from packages.core.models.enums import EdgeType, NodeType
 from packages.core.models.node import CuzNode
@@ -64,6 +70,16 @@ def _ingress_capability(
     return None if unresolved else False
 
 
+def token_mounted(raw: dict[str, Any]) -> bool | None:
+    """DEC-052 : le jeton du compte de service est-il monté dans le pod ?
+    `automountServiceAccountToken` du pod : false -> non ; true -> oui ; absent -> défaut
+    Kubernetes = oui, SAUF si le compte de service lui-même le désactive (non lu ici :
+    sur-estimation assumée, jamais sous-estimation). None : enregistrement sans le champ."""
+    if "service_account" not in raw:
+        return None
+    return raw.get("automount_token") is not False
+
+
 class KubernetesMapper:
     def __init__(self, tenant_id: str):
         self.tenant_id = tenant_id
@@ -116,6 +132,8 @@ class KubernetesMapper:
                 "is_public_exposed": raw.get("is_public_exposed", False),
                 "phase": raw.get("phase"),
                 "owner_deployment": raw.get("owner_deployment"),
+                "service_account": raw.get("service_account"),
+                "service_account_token_mounted": token_mounted(raw),
                 **_plaintext_secret_attributes(raw),
             },
             {"object_type": "pod"},
@@ -188,3 +206,90 @@ class KubernetesMapper:
     def map_exposes_edge(self, pod_node: CuzNode, storage_node: CuzNode) -> CuzEdge:
         """CONTAINER exposé publiquement → STORAGE public. Dépend de is_public_exposed (Service)."""
         return self._edge(EdgeType.EXPOSES, pod_node, storage_node, ["kubernetes", "minio"])
+
+    # ── DEC-052 : RBAC ───────────────────────────────────────────────────────
+    def map_rbac_grant(self, raw: dict[str, Any]) -> CuzNode:
+        """Attribution (rôle, portée) -> ROLE. Rôle référencé introuvable : aucun droit
+        n'est supposé (role_missing=True, is_admin=False)."""
+        ns = raw.get("namespace")
+        rules = raw.get("role_rules")
+        perms = dangerous_permissions(rules) if rules is not None else []
+        scope = f"namespace {ns}" if ns else "cluster"
+        return _node(
+            self.tenant_id,
+            NodeType.ROLE,
+            f"{raw['role_name']} @ {scope}",
+            grant_external_id(raw["role_kind"], raw["role_name"], ns),
+            {
+                "is_admin": is_admin(perms),
+                "dangerous_permissions": perms,
+                "identity_store": "kubernetes",
+                "role_kind": raw["role_kind"],
+                "role_name": raw["role_name"],
+                "role_scope": "namespace" if ns else "cluster",
+                "namespace": ns,
+                "cluster_name": raw.get("cluster_name"),
+                "role_missing": rules is None,
+            },
+            {"object_type": "rbac_grant"},
+        )
+
+    def map_rbac_subject(
+        self, subject: dict[str, Any], binding_namespace: str | None
+    ) -> CuzNode | None:
+        """ServiceAccount -> SERVICE_ACCOUNT ; User / Group (identités du fournisseur
+        d'authentification du cluster) -> USER / GROUP. Aucun attribut MFA : Kubernetes ne
+        le connaît pas (jamais supposé). Aucune fusion par nom avec Entra (pas d'id fort)."""
+        external = subject_external_id(subject, binding_namespace)
+        if external is None:
+            return None
+        kind = subject["kind"]
+        node_type = {
+            "ServiceAccount": NodeType.SERVICE_ACCOUNT,
+            "User": NodeType.USER,
+            "Group": NodeType.GROUP,
+        }[kind]
+        name = external.split("/", 1)[1]
+        return _node(
+            self.tenant_id,
+            node_type,
+            name,
+            external,
+            {"identity_store": "kubernetes", "k8s_subject_kind": kind},
+            {"object_type": f"rbac_{kind.lower()}"},
+        )
+
+    def map_runs_as_edge(self, pod: CuzNode, service_account: CuzNode) -> CuzEdge:
+        """Pod -> compte de service dont il peut utiliser le jeton (posée seulement si le
+        jeton est monté) : la compromission du pod donne les droits du compte."""
+        return self._edge(
+            EdgeType.RUNS_AS,
+            pod,
+            service_account,
+            ["kubernetes"],
+            {"token_mounted": True},
+        )
+
+    def map_has_role_edge(self, subject: CuzNode, grant: CuzNode, raw: dict[str, Any]) -> CuzEdge:
+        binding = (
+            f"{raw['namespace']}/{raw['binding_name']}"
+            if raw.get("namespace")
+            else raw["binding_name"]
+        )
+        return self._edge(
+            EdgeType.HAS_ROLE,
+            subject,
+            grant,
+            ["kubernetes"],
+            {"binding_kind": raw["binding_kind"], "binding": binding},
+        )
+
+    def map_allows_edge(self, grant: CuzNode, scope: CuzNode) -> CuzEdge:
+        """Attribution -> cluster ou namespace sur lequel elle s'applique."""
+        return self._edge(
+            EdgeType.ALLOWS,
+            grant,
+            scope,
+            ["kubernetes"],
+            {"dangerous_permissions": grant.attributes.get("dangerous_permissions", [])},
+        )

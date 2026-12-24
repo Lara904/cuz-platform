@@ -285,3 +285,40 @@ annuaire), composition logicielle (SBOM), inventaire cryptographique (CBOM), con
 et nœuds vus uniquement par une source déclarative (`manual`). `/coverage` renvoie
 leur nombre à part (`out_of_cmdb_scope`). Un NodeType nouveau est dans le périmètre par
 défaut : un oubli produit des alertes en trop, jamais un actif masqué.
+
+## Droits des identités : rôles Entra, RBAC Kubernetes, IAM-PRIV-NO-MFA-001 (DEC-052)
+
+**Entra ID.** Les rôles d'administration ACTIFS et leurs titulaires (utilisateurs, comptes
+applicatifs, groupes « role-assignable ») sont lus (`/directoryRoles`, Directory.Read.All).
+`is_admin` = rôle de la liste `PRIVILEGED_DIRECTORY_ROLES` (Global Administrator, Privileged
+Role Administrator, Security / User / Application Administrator...), reconnu par identifiant
+de modèle OU par nom. Non couverts : attributions « éligibles » PIM (licence Entra P2),
+attributions limitées à une unité administrative, rôles personnalisés, rôles d'application
+(appRoleAssignments). `permanent` n'est jamais posé : sans PIM, on ne sait pas si une
+attribution active est limitée dans le temps (CIS-011 ne se déclenche donc pas sur Entra).
+`ENTRA_SCAN_ROLES=false` pour ne pas lire les rôles ; un échec de lecture fait échouer le scan
+Entra (jamais « aucun administrateur » par défaut).
+
+**Kubernetes.** Les Role / ClusterRole et leurs bindings sont lus (ClusterRole `cuz-reader`
+étendu, lecture seule). Une attribution = un nœud ROLE (rôle, portée) : le même ClusterRole
+accordé sur tout le cluster à un compte et sur un namespace à un autre donne deux nœuds,
+jamais un chemin qui élargirait la portée. Permissions évaluées : wildcard, rbac_escalation,
+impersonate (=> `is_admin`), read_secrets, exec_pods, create_workloads, node_proxy
+(`dangerous_permissions`). Écartés : bindings d'amorçage recréés par l'API server
+(annotation `rbac.authorization.kubernetes.io/autoupdate: "true"`, ex. system:masters ->
+cluster-admin). Non couverts : `resourceNames` (un droit limité à un objet nommé est compté
+comme un droit sur la ressource : sur-estimation, jamais sous-estimation), utilisateurs
+Kubernetes reliés à Entra (aucun identifiant commun : jamais de fusion par nom), appartenance
+implicite des comptes de service aux groupes `system:serviceaccounts*`.
+
+**Pod -> compte de service (`RUNS_AS`).** Posée seulement si le jeton du compte est monté
+dans le pod (`automountServiceAccountToken` du pod différent de `false`). Le réglage du même
+nom porté par le compte de service lui-même n'est pas lu : un jeton désactivé à ce niveau
+est compté comme monté (sur-estimation assumée). Règle **K8S-POD-ADMIN-SA-001** (HIGH,
+Tier 2) : pod qui peut utiliser le jeton d'un compte détenant un rôle `is_admin`. `K8S_SCAN_RBAC=false` pour ne pas lire le RBAC ; un échec
+de lecture fait échouer le scan Kubernetes.
+
+**IAM-PRIV-NO-MFA-001** (CRITICAL, Tier 4) : utilisateur actif dont `has_mfa` vaut
+explicitement `false`, qui détient (directement ou via un groupe) un rôle `is_admin` ou un rôle
+ouvrant une ressource `contains_pii`. Une identité dont le MFA est inconnu (utilisateur
+Kubernetes) n'est jamais supposée sans MFA.

@@ -17,6 +17,7 @@ from typing import Any, cast
 
 from kubernetes import client, config, watch
 
+from packages.connectors.kubernetes.rbac import is_bootstrap
 from packages.core.interfaces.connector import IConnector
 from packages.core.models.events import EventType, RawEvent
 from packages.core.secret_detection import is_secret_key
@@ -44,6 +45,11 @@ TRAEFIK_CRD_GROUPS = ("traefik.io", "traefik.containo.us")
 MIDDLEWARE_CHAIN_MAX_DEPTH = 3
 
 
+class KubernetesRBACScanError(RuntimeError):
+    """RBAC illisible : le scan Kubernetes échoue explicitement (jamais un inventaire de
+    droits vide présenté comme complet -- cf. DEC-052, même principe que DEC-049)."""
+
+
 def _plaintext_secret_env_keys(pod: Any) -> list[str]:
     """CIS-010 (DEC-044) : variables d'environnement à valeur LITTÉRALE dont le nom évoque un
     secret (`DB_PASSWORD=...` en dur dans le manifeste, au lieu d'un valueFrom secretKeyRef).
@@ -67,13 +73,22 @@ def _owner_deployment(pod: Any) -> str | None:
 
 
 class KubernetesConnector(IConnector):
-    def __init__(self, tenant_id: str, kubeconfig_path: str, cluster_name: str = "acmecorp"):
+    def __init__(
+        self,
+        tenant_id: str,
+        kubeconfig_path: str,
+        cluster_name: str = "acmecorp",
+        scan_rbac: bool = True,
+    ):
         super().__init__(tenant_id, {})
         self.cluster_name = cluster_name
         config.load_kube_config(config_file=kubeconfig_path)  # type: ignore[no-untyped-call, unused-ignore]  # stubs kubernetes sans annotations
         self.core_v1 = client.CoreV1Api()
         self.networking_v1 = client.NetworkingV1Api()
         self.custom_api = client.CustomObjectsApi()
+        self.rbac_v1 = client.RbacAuthorizationV1Api()
+        # DEC-052 : RBAC (ClusterRole cuz-reader étendu, lecture seule)
+        self.scan_rbac = scan_rbac
 
     async def test_connection(self) -> bool:
         try:
@@ -124,6 +139,9 @@ class KubernetesConnector(IConnector):
             "is_public_exposed": self._pod_is_public_exposed(pod, services),
             "phase": pod.status.phase,
             "plaintext_secret_env_keys": _plaintext_secret_env_keys(pod),
+            # DEC-052 : identité du pod (compte de service) et montage de son jeton
+            "service_account": getattr(pod.spec, "service_account_name", None) or "default",
+            "automount_token": getattr(pod.spec, "automount_service_account_token", None),
         }
 
     def _resolve_traefik_middleware(
@@ -237,6 +255,81 @@ class KubernetesConnector(IConnector):
         # Ingresses : pull_full uniquement (réconciliation), pas de watch -- limite assumée,
         # un ingress modifié est pris en compte au prochain pull_full.
         events.extend(self._ingress_events(namespace_uids))
+        if self.scan_rbac:
+            events.extend(self._rbac_events(namespace_uids))
+        return events
+
+    @staticmethod
+    def _rules(role: Any) -> list[dict[str, Any]]:
+        return [
+            {
+                "api_groups": list(r.api_groups or []),
+                "resources": list(r.resources or []),
+                "verbs": list(r.verbs or []),
+            }
+            for r in (role.rules or [])
+        ]
+
+    def _rbac_events(self, namespace_uids: dict[str, str]) -> list[RawEvent]:
+        """DEC-052 : une attribution RBAC (binding) par message, avec les règles du rôle
+        référencé, ses sujets et sa portée (cluster ou namespace + uid) : le normalizer pose
+        nœuds et arêtes sans dépendre d'un autre message. Bindings d'amorçage écartés."""
+        try:
+            cluster_roles = {
+                r.metadata.name: self._rules(r)
+                for r in cast(list[Any], self.rbac_v1.list_cluster_role().items)
+            }
+            roles = {
+                (r.metadata.namespace, r.metadata.name): self._rules(r)
+                for r in cast(list[Any], self.rbac_v1.list_role_for_all_namespaces().items)
+            }
+            bindings: list[tuple[str, Any]] = [
+                ("ClusterRoleBinding", b)
+                for b in cast(list[Any], self.rbac_v1.list_cluster_role_binding().items)
+            ]
+            bindings += [
+                ("RoleBinding", b)
+                for b in cast(list[Any], self.rbac_v1.list_role_binding_for_all_namespaces().items)
+            ]
+        except Exception as e:
+            raise KubernetesRBACScanError(
+                f"RBAC illisible ({type(e).__name__}: {e}) -- appliquer k8s/rbac/cuz-reader.yaml "
+                "(lecture des rôles et bindings), ou K8S_SCAN_RBAC=false pour s'en passer"
+            ) from e
+        events, skipped = [], 0
+        for kind, b in bindings:
+            if is_bootstrap(b.metadata.annotations):
+                skipped += 1
+                continue
+            ns = b.metadata.namespace if kind == "RoleBinding" else None
+            ref = b.role_ref
+            rules = (
+                cluster_roles.get(ref.name)
+                if ref.kind == "ClusterRole"
+                else roles.get((ns, ref.name))
+            )
+            events.append(
+                self._wrap(
+                    "rbac_binding",
+                    {
+                        "binding_kind": kind,
+                        "binding_name": b.metadata.name,
+                        "namespace": ns,
+                        "namespace_uid": namespace_uids.get(ns) if ns else None,
+                        "cluster_name": self.cluster_name,
+                        "role_kind": ref.kind,
+                        "role_name": ref.name,
+                        "role_rules": rules,  # None : rôle référencé introuvable
+                        "subjects": [
+                            {"kind": s.kind, "name": s.name, "namespace": s.namespace}
+                            for s in (b.subjects or [])
+                        ],
+                    },
+                )
+            )
+        logger.info(
+            "RBAC : %d attribution(s) émise(s), %d d'amorçage écartée(s)", len(events), skipped
+        )
         return events
 
     async def subscribe_events(self) -> AsyncIterator[RawEvent]:

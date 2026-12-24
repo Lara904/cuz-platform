@@ -47,10 +47,16 @@ RULE_TIER_MAPPING: dict[str, Tier] = {
     "CERT-EXPIRED-001": Tier.TIER_1,  # certificat expiré -> renouvellement (pas de PR auto)
     # ── Tier 2 : un jumeau avant exécution (Phase 3, P3.8/P3.9) ─────────────────────────
     "K8S-PRIV-001": Tier.TIER_2,  # pod privileged -> SecurityContext à tester
+    # DEC-052 : changer le compte de service d'un pod peut casser ses appels API -> jumeau
+    "K8S-POD-ADMIN-SA-001": Tier.TIER_2,
     "IAC-DRIFT-001": Tier.TIER_2,  # resynchronisation IaC, impact difficile à prévoir à l'aveugle
     # ── Tier 3 : canary + validation humaine (Phase 4) ──────────────────────────────────
     "ATTACK-PATH-001-PARTIAL": Tier.TIER_3,
     "OAUTH-LATERAL-001": Tier.TIER_3,
+    # DEC-052 : compte ADMIN sans MFA -- jamais d'action automatique (une policy imposée à un
+    # administrateur peut verrouiller l'accès au tenant) ; la correction MFA elle-même passe
+    # par IAM-001 sur le même compte.
+    "IAM-PRIV-NO-MFA-001": Tier.TIER_4,
     # ── Tier 4 : humain uniquement ──────────────────────────────────────────────────────
     "DORA-THIRD-PARTY-001": Tier.TIER_4,  # décision contractuelle, pas technique
     "DORA-CONCENTRATION-001": Tier.TIER_4,  # diversification/plan de continuité, pas technique
