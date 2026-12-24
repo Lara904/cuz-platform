@@ -54,6 +54,7 @@ from __future__ import annotations
 import logging
 import math
 import os
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -70,6 +71,8 @@ MIN_POPULATION = 30
 MIN_PEER_GROUP = 30  # une médiane robuste demande ~30 valeurs ; mesuré : 8 -> 21 fausses alertes
 MAD_TO_SIGMA = 1.4826
 DEFAULT_MAX_FINDINGS = 500
+NEIGHBORS_PER_FINDING = 5
+REGISTRY_NEIGHBORS_SOURCE = "espace latent DOMINANT (registre P3.4, neighbors.json)"
 
 
 @dataclass(frozen=True)
@@ -78,6 +81,19 @@ class GraphNodeInfo:
     name: str
     node_type: str
     degree: int = 0
+
+
+@dataclass
+class NeighborLookupResult:
+    """P3.6 : voisins latents des nœuds signalés, et d'où ils viennent."""
+
+    neighbors: dict[str, list[dict[str, Any]]]
+    source: str
+    notice: str | None = None  # écart ou panne de l'index -> detection_errors
+
+
+# Appelée avec les SEULS nœuds signalés (une requête ANN groupée, pas une par nœud du SI)
+NeighborLookup = Callable[[list[str]], NeighborLookupResult]
 
 
 @dataclass
@@ -224,13 +240,17 @@ def scores_to_findings(
     nodes: dict[str, GraphNodeInfo],
     *,
     neighbors: dict[str, list[dict[str, Any]]] | None = None,
+    neighbor_lookup: NeighborLookup | None = None,
     model_version_id: str,
     model_trained_at: datetime | None = None,
     limit: int | None = None,
 ) -> GnnDetectionResult:
     """`scores` : scores bruts de la version servie (nœuds réels uniquement).
-    `nodes` : nœuds présents dans le graphe du tenant, par id (avec leur degré)."""
+    `nodes` : nœuds présents dans le graphe du tenant, par id (avec leur degré).
+    `neighbor_lookup` (P3.6, prioritaire sur `neighbors`) : recherche ANN des voisins
+    des seuls nœuds signalés (index Qdrant), avec sa propre source/notice."""
     neighbors = neighbors or {}
+    neighbors_source = REGISTRY_NEIGHBORS_SOURCE
     present = {nid: v for nid, v in scores.items() if nid in nodes}
     if len(present) < MIN_POPULATION:
         return GnnDetectionResult(
@@ -265,6 +285,12 @@ def scores_to_findings(
         )
         flagged = flagged[:cap]
 
+    if neighbor_lookup is not None and flagged:
+        looked_up = neighbor_lookup([nid for nid, _ in flagged])
+        neighbors, neighbors_source = looked_up.neighbors, looked_up.source
+        if looked_up.notice:
+            notices.append(looked_up.notice)
+
     findings: list[Finding] = []
     for node_id, zv in flagged:
         severity = severity_for(zv)
@@ -279,7 +305,7 @@ def scores_to_findings(
             }
             for n in neighbors.get(node_id, [])
             if n.get("id") in nodes
-        ]
+        ][:NEIGHBORS_PER_FINDING]
         findings.append(
             Finding(
                 tenant_id=tenant_id,
@@ -308,7 +334,7 @@ def scores_to_findings(
                     "model_version_id": model_version_id,
                     "model_trained_at": model_trained_at.isoformat() if model_trained_at else None,
                     "nearest_neighbors": near,
-                    "nearest_neighbors_source": "espace latent DOMINANT (registre P3.4)"
+                    "nearest_neighbors_source": neighbors_source
                     if neighbors
                     else "indisponible (version de modèle antérieure à P3.5)",
                 },

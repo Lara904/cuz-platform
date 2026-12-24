@@ -10,9 +10,10 @@ synthétique n'aurait aucun sens pour un analyste (et n'existe pas dans le
 graphe). Calcul par blocs de lignes pour borner la mémoire à
 `chunk x n_réels` flottants, pas n_réels².
 
-Ce calcul en mémoire est provisoire : P3.6 déplacera les embeddings latents
-dans Qdrant et la recherche top-k vers son index ANN. Le format stocké
-(`{node_id: [{"id", "similarity"}]}`) ne dépend pas de la source.
+Depuis P3.6, la détection lit les voisins dans l'index ANN Qdrant
+(packages/ml/vectorstore/) ; ce calcul exact reste enregistré avec chaque
+version comme repli (index désynchronisé ou injoignable) et comme référence
+de test. Même format (`{node_id: [{"id", "similarity"}]}`), même mesure (cosinus).
 """
 
 from __future__ import annotations

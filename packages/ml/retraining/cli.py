@@ -4,18 +4,29 @@
     python -m packages.ml.retraining.cli list --tenant acmecorp
     python -m packages.ml.retraining.cli promote --tenant acmecorp --version 20261221T153000Z
 
+P3.6 (index vectoriel Qdrant, QDRANT_URL) :
+
+    python -m packages.ml.retraining.cli vector-status --tenant acmecorp
+    python -m packages.ml.retraining.cli vector-sync   --tenant acmecorp
+    python -m packages.ml.retraining.cli neighbors     --tenant acmecorp --node <node_id> [-k 5]
+    python -m packages.ml.retraining.cli vector-bench  --tenant acmecorp [--queries 200]
+
 `promote` sert au rollback : re-pointer la version servie vers une version
 antérieure déjà enregistrée (aucune donnée supprimée, aucun réentraînement).
+L'alias Qdrant suit (réindexé depuis le registre si la collection a été purgée).
 """
 
 from __future__ import annotations
 
 import argparse
 import logging
+import statistics
+import sys
 
 from packages.ml.anomaly.train_dominant import DEFAULT_EPOCHS
 from packages.ml.retraining.model_registry import ModelRegistry
 from packages.ml.retraining.object_store import object_store_from_env
+from packages.ml.vectorstore.qdrant_store import QdrantNodeStore
 
 
 def main() -> None:
@@ -43,6 +54,16 @@ def main() -> None:
     p_promote = sub.add_parser("promote")
     p_promote.add_argument("--tenant", required=True)
     p_promote.add_argument("--version", required=True)
+    for name in ("vector-status", "vector-sync"):
+        sub.add_parser(name).add_argument("--tenant", required=True)
+    p_nn = sub.add_parser("neighbors")
+    p_nn.add_argument("--tenant", required=True)
+    p_nn.add_argument("--node", required=True)
+    p_nn.add_argument("-k", type=int, default=5)
+    p_bench = sub.add_parser("vector-bench")
+    p_bench.add_argument("--tenant", required=True)
+    p_bench.add_argument("--queries", type=int, default=200)
+    p_bench.add_argument("-k", type=int, default=5)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     # Une requête HTTP OPA par nœud et par policy pendant l'évaluation AUC : bruit pur
@@ -78,6 +99,9 @@ def main() -> None:
             print(f"promue   : {outcome.promoted}  (précédente : {outcome.previous_version_id})")
             if outcome.rejection_reason:
                 print(f"rejet    : {outcome.rejection_reason}")
+            print(f"qdrant   : {outcome.vector_index}")
+            if outcome.vector_index_error:
+                print(f"           {outcome.vector_index_error}")
             if v.evaluation_error:
                 print(f"éval     : {v.evaluation_error}")
     elif args.cmd == "list":
@@ -93,6 +117,67 @@ def main() -> None:
     elif args.cmd == "promote":
         v = registry.promote(args.tenant, args.version)
         print(f"{args.tenant} : version servie -> {v.version_id}")
+        store = _vector_store_or_none(args.tenant)
+        if store is not None:
+            from packages.ml.vectorstore.sync import sync_served_version
+
+            res = sync_served_version(registry, store)
+            print(f"qdrant   : {res.action} (alias {store.alias} -> {res.served_version_id})")
+    else:
+        _vector_command(args, registry)
+
+
+def _vector_store_or_none(tenant_id: str) -> QdrantNodeStore | None:
+    from packages.ml.vectorstore.sync import require_compatible_server, vector_store_from_env
+
+    store = vector_store_from_env(tenant_id)
+    if store is None:
+        print("qdrant   : désactivé (QDRANT_URL absent de l'environnement)")
+        return None
+    require_compatible_server(store.client)
+    return store
+
+
+def _vector_command(args: argparse.Namespace, registry: ModelRegistry) -> None:
+    from packages.ml.vectorstore.sync import server_version, sync_served_version
+
+    store = _vector_store_or_none(args.tenant)
+    if store is None:
+        sys.exit(2)
+    if args.cmd == "vector-status":
+        st = store.status()
+        served = registry.current_version_id(args.tenant)
+        print(f"serveur  : Qdrant {server_version(store.client)}")
+        print(f"alias    : {st.alias} -> {st.active_version_id or '(aucune version servie)'}")
+        print(f"registre : version servie {served or '(aucune)'}")
+        print(
+            f"synchro  : {'OK' if served == st.active_version_id else 'ÉCART -- lancer vector-sync'}"
+        )
+        print(f"points   : {st.points_count}  dim={st.vector_size}")
+        print(f"indexées : {', '.join(st.indexed_versions) or '(aucune)'}")
+    elif args.cmd == "vector-sync":
+        res = sync_served_version(registry, store)
+        print(f"{args.tenant} : {res.action} ({res.active_before} -> {res.served_version_id})")
+    elif args.cmd == "neighbors":
+        neighbors, ms = store.timed_nearest(args.node, args.k)
+        print(f"{args.k} plus proches voisins latents de {args.node} ({ms:.1f} ms) :")
+        for n in neighbors:
+            print(f"  {n.similarity:.4f}  {n.node_type or '?':16s} {n.node_id}")
+    elif args.cmd == "vector-bench":
+        ids = store.sample_node_ids(args.queries)
+        if not ids:
+            print("index vide : rien à mesurer")
+            sys.exit(2)
+        store.timed_nearest(ids[0], args.k)  # préchauffage (connexion HTTP)
+        timings = sorted(
+            store.timed_nearest(ids[i % len(ids)], args.k)[1] for i in range(args.queries)
+        )
+        p95 = timings[int(0.95 * (len(timings) - 1))]
+        print(
+            f"{args.queries} recherches top-{args.k} sur {store.status().points_count} points : "
+            f"p50={statistics.median(timings):.1f} ms  p95={p95:.1f} ms  max={timings[-1]:.1f} ms"
+        )
+        print(f"critère P3.6 (< 100 ms) : {'OK' if p95 < 100 else 'NON ATTEINT'} (p95)")
 
 
 if __name__ == "__main__":

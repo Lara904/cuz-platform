@@ -17,7 +17,13 @@ ne pas mêler les clés Celery aux autres usages de Redis en base 0),
 CUZ_RETRAIN_TENANTS (liste séparée par des virgules ; défaut : tenants
 distincts présents dans Neo4j), CUZ_RETRAIN_CHECK_SECONDS (défaut 3600),
 CUZ_RETRAIN_MIN_AUC (optionnel, cf. retrain_job.min_auc_roc), + celles du
-stockage objet (object_store.object_store_from_env).
+stockage objet (object_store.object_store_from_env) et de Qdrant (QDRANT_URL,
+cf. packages/ml/vectorstore/sync.py).
+
+P3.6 : après chaque passage (réentraînement ou non), l'index Qdrant du tenant est
+réaligné sur la version servie par le registre (sync_served_version, idempotent) :
+une panne Qdrant pendant un réentraînement, un Qdrant redémarré à vide ou un
+rollback manuel sont rattrapés à la vérification horaire suivante.
 """
 
 from __future__ import annotations
@@ -87,8 +93,13 @@ def retrain_tenant_impl(
     force: bool = False,
     lock: Callable[[str], AbstractContextManager[Any]] = redis_tenant_lock,
     run: Callable[..., Any] | None = None,
+    sync: Callable[[str], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Corps de la tâche, séparé du décorateur Celery pour être testable sans broker."""
+    """Corps de la tâche, séparé du décorateur Celery pour être testable sans broker.
+    `sync` (P3.6) : réalignement de l'index Qdrant ; par défaut depuis l'environnement
+    pour un vrai run, désactivé quand `run` est injecté (tests)."""
+    if sync is None and run is None:
+        sync = sync_vector_index_from_env
     if run is None:
         from packages.graph.client import Neo4jClient
         from packages.ml.retraining.model_registry import ModelRegistry
@@ -111,6 +122,7 @@ def retrain_tenant_impl(
     try:
         with lock(tenant_id):
             outcome = run(tenant_id, force=force)
+            vector_sync = sync(tenant_id) if sync is not None else None
     except RetrainAlreadyRunningError as e:
         logger.info("%s", e)
         return {"tenant_id": tenant_id, "status": "skipped_already_running"}
@@ -124,7 +136,32 @@ def retrain_tenant_impl(
         "version_id": outcome.version.version_id if outcome.version else None,
         "previous_version_id": outcome.previous_version_id,
         "rejection_reason": outcome.rejection_reason,
+        "vector_index": getattr(outcome, "vector_index", None),
+        "vector_index_error": getattr(outcome, "vector_index_error", None),
+        "vector_sync": vector_sync,
     }
+
+
+def sync_vector_index_from_env(tenant_id: str) -> dict[str, Any]:
+    """P3.6 : aligne l'alias Qdrant du tenant sur la version servie. Ne lève jamais :
+    une panne Qdrant ne doit pas faire échouer la tâche de réentraînement (consignée)."""
+    from packages.ml.retraining.model_registry import ModelRegistry
+    from packages.ml.retraining.object_store import object_store_from_env
+    from packages.ml.vectorstore.sync import (
+        require_compatible_server,
+        sync_served_version,
+        vector_store_from_env,
+    )
+
+    try:
+        store = vector_store_from_env(tenant_id)
+        if store is None:
+            return {"tenant_id": tenant_id, "action": "disabled"}
+        require_compatible_server(store.client)
+        return sync_served_version(ModelRegistry(object_store_from_env()), store).as_dict()
+    except Exception as e:  # noqa: BLE001 -- consigné dans le résultat de la tâche
+        logger.error("tenant=%s : resynchronisation Qdrant impossible : %s", tenant_id, e)
+        return {"tenant_id": tenant_id, "action": "failed", "error": f"{type(e).__name__}: {e}"}
 
 
 @app.task(name="cuz.ml.retrain_tenant")  # type: ignore[untyped-decorator, misc, unused-ignore]

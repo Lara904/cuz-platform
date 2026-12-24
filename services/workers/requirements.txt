@@ -8,3 +8,5 @@ python-dotenv>=1.0
 asyncpg==0.29.0
 kubernetes>=30
 packaging>=23
+# Détection GNN (P3.6) : voisins latents lus dans Qdrant si QDRANT_URL est configuré
+qdrant-client==1.21.0
