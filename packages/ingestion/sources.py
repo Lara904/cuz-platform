@@ -46,6 +46,8 @@ def build_connectors(tenant_id: str = TENANT) -> dict[str, Any]:
             entra_tenant_id=os.getenv("ENTRA_TENANT_ID", ""),
             client_id=os.getenv("ENTRA_CLIENT_ID", ""),
             client_secret=os.getenv("ENTRA_CLIENT_SECRET", ""),
+            # DEC-052 : rôles d'administration (Directory.Read.All)
+            scan_roles=os.getenv("ENTRA_SCAN_ROLES", "true").lower() != "false",
         )
     except Exception as e:
         logger.warning("Entra ID ignoré : %s", e)
@@ -96,7 +98,12 @@ def build_connectors(tenant_id: str = TENANT) -> dict[str, Any]:
         try:
             from packages.connectors.kubernetes.connector import KubernetesConnector
 
-            connectors["kubernetes"] = KubernetesConnector(tenant_id, kubeconfig_path=kubeconfig)
+            connectors["kubernetes"] = KubernetesConnector(
+                tenant_id,
+                kubeconfig_path=kubeconfig,
+                # DEC-052 : RBAC (rôles, bindings), ClusterRole cuz-reader étendu
+                scan_rbac=os.getenv("K8S_SCAN_RBAC", "true").lower() != "false",
+            )
         except Exception as e:
             logger.warning("Kubernetes ignoré : %s", e)
     return connectors

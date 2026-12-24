@@ -51,6 +51,10 @@ RULE_TIER_MAPPING: dict[str, Tier] = {
     # ── Tier 3 : canary + validation humaine (Phase 4) ──────────────────────────────────
     "ATTACK-PATH-001-PARTIAL": Tier.TIER_3,
     "OAUTH-LATERAL-001": Tier.TIER_3,
+    # DEC-052 : compte ADMIN sans MFA -- jamais d'action automatique (une policy imposée à un
+    # administrateur peut verrouiller l'accès au tenant) ; la correction MFA elle-même passe
+    # par IAM-001 sur le même compte.
+    "IAM-PRIV-NO-MFA-001": Tier.TIER_4,
     # ── Tier 4 : humain uniquement ──────────────────────────────────────────────────────
     "DORA-THIRD-PARTY-001": Tier.TIER_4,  # décision contractuelle, pas technique
     "DORA-CONCENTRATION-001": Tier.TIER_4,  # diversification/plan de continuité, pas technique

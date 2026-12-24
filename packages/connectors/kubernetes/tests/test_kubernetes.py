@@ -154,6 +154,21 @@ def _fake_api(monkeypatch):
     monkeypatch.setattr(connector_mod.client, "NetworkingV1Api", FakeNetworking)
     monkeypatch.setattr(connector_mod.client, "CustomObjectsApi", lambda: None)
 
+    class FakeRbac:  # DEC-052 : aucun rôle ni binding dans ce scénario
+        def list_cluster_role(self):
+            return SimpleNamespace(items=[])
+
+        def list_role_for_all_namespaces(self):
+            return SimpleNamespace(items=[])
+
+        def list_cluster_role_binding(self):
+            return SimpleNamespace(items=[])
+
+        def list_role_binding_for_all_namespaces(self):
+            return SimpleNamespace(items=[])
+
+    monkeypatch.setattr(connector_mod.client, "RbacAuthorizationV1Api", FakeRbac)
+
 
 def test_pull_full_emits_cluster_namespace_and_pod(monkeypatch):
     _fake_api(monkeypatch)

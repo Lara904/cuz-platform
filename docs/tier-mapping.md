@@ -44,6 +44,7 @@ n'a été déduite).
 | `IAC-DRIFT-001` dérive IaC | 2 | guide | Resynchroniser a un impact difficile à prévoir à l'aveugle |
 | `ATTACK-PATH-001-PARTIAL` chemin d'attaque | 3 | guide | Plusieurs maillons, impact large : canary + validation humaine |
 | `OAUTH-LATERAL-001` SA OAuth vers PII | 3 | guide | Restreindre un rôle de service peut couper un usage légitime |
+| `IAM-PRIV-NO-MFA-001` identité privilégiée sans MFA | 4 | décision (DEC-052) | Imposer une policy à un administrateur peut verrouiller l'accès au tenant ; la correction MFA passe par `IAM-001` sur le même compte |
 | `DORA-THIRD-PARTY-001` prestataire sans plan de sortie | 4 | guide | Décision contractuelle, pas technique |
 | `SHADOW-IT-001` actif hors CMDB | 4 | guide | Arbitrage métier : déclarer ou isoler |
 | `IAM-OPA-001` humain sans MFA (OPA) | 0 | guide | Doublon d'`IAM-001` côté OPA : information seule |

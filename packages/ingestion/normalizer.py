@@ -115,6 +115,14 @@ class Normalizer:
                 for user_id in raw.raw_data.get("member_user_ids", []):
                     edge = mapper.map_member_of_edge(user_id, raw.raw_data["record"]["id"])
                     results.append(self._wrap(raw, edge=edge))
+            elif obj_type == "directory_role":
+                # DEC-052 : rôle d'administration + arêtes HAS_ROLE de ses titulaires
+                role = self._stamp(mapper.map_directory_role(raw.raw_data["record"]))
+                results.append(self._wrap(raw, node=role))
+                for member in raw.raw_data.get("members", []):
+                    holder = mapper.map_role_holder_edge(member, raw.raw_data["record"])
+                    if holder is not None:
+                        results.append(self._wrap(raw, edge=holder))
 
         elif raw.source == "cloud_detection":
             record = raw.raw_data["record"]
@@ -200,6 +208,38 @@ class Normalizer:
                 for node in (cluster, namespace, api):
                     results.append(self._wrap(raw, node=node))
                 results.append(self._wrap(raw, edge=mapper.map_member_of_edge(api, namespace)))
+
+            elif obj == "rbac_binding":
+                # DEC-052 : attribution RBAC -> sujets -HAS_ROLE-> (rôle, portée) -ALLOWS->
+                # cluster ou namespace. Tout dans le même message, comme un pod.
+                data = raw.raw_data
+                cluster = self._stamp(mapper.map_cluster({"name": data["cluster_name"]}))
+                results.append(self._wrap(raw, node=cluster))
+                scope = cluster
+                if data.get("namespace"):
+                    if not data.get("namespace_uid"):
+                        return results  # namespace inconnu du scan : aucune portée inventée
+                    scope = self._stamp(
+                        mapper.map_namespace(
+                            {
+                                "name": data["namespace"],
+                                "uid": data["namespace_uid"],
+                                "cluster_name": data["cluster_name"],
+                            }
+                        )
+                    )
+                    results.append(self._wrap(raw, node=scope))
+                grant = self._stamp(mapper.map_rbac_grant(data))
+                results.append(self._wrap(raw, node=grant))
+                results.append(self._wrap(raw, edge=mapper.map_allows_edge(grant, scope)))
+                for subject in data.get("subjects", []):
+                    holder = self._stamp(mapper.map_rbac_subject(subject, data.get("namespace")))
+                    if holder is None:
+                        continue
+                    results.append(self._wrap(raw, node=holder))
+                    results.append(
+                        self._wrap(raw, edge=mapper.map_has_role_edge(holder, grant, data))
+                    )
 
         elif raw.source == "terraform":
             node = self._stamp(mapper.map_resource(raw.raw_data["resource"]))

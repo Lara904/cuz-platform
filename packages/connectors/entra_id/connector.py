@@ -16,14 +16,28 @@ GRAPH_BASE = "https://graph.microsoft.com/v1.0"
 logger = logging.getLogger(__name__)
 
 
+class EntraRoleScanError(RuntimeError):
+    """Rôles d'administration illisibles : le scan Entra échoue explicitement. Un inventaire
+    de rôles vide présenté comme complet dirait « personne n'est administrateur » (faux
+    négatif de IAM-PRIV-NO-MFA-001) et ferait retirer les rôles par la réconciliation de
+    présence (DEC-048)."""
+
+
 class EntraIDConnector(IConnector):
     def __init__(
-        self, tenant_id_cuz: str, entra_tenant_id: str, client_id: str, client_secret: str
+        self,
+        tenant_id_cuz: str,
+        entra_tenant_id: str,
+        client_id: str,
+        client_secret: str,
+        scan_roles: bool = True,
     ):
         self.tenant_id = tenant_id_cuz  # CUz tenant
         self.entra_tenant_id = entra_tenant_id  # Azure tenant
         self.client_id = client_id
         self.client_secret = client_secret
+        # DEC-052 : rôles d'administration (Directory.Read.All, déjà accordée, DEC-001)
+        self.scan_roles = scan_roles
         self._token: str | None = None
         self._token_expiry: datetime | None = None
 
@@ -125,7 +139,55 @@ class EntraIDConnector(IConnector):
                 )
             )
         events.extend(await self._pull_groups())
+        if self.scan_roles:
+            events.extend(await self._pull_directory_roles())
         return events
+
+    async def _pull_directory_roles(self) -> list[RawEvent]:
+        """DEC-052 : rôles d'administration Entra ACTIFS et leurs titulaires (utilisateurs,
+        comptes applicatifs, groupes « role-assignable »).
+
+        `/directoryRoles` ne liste que les rôles activés dans le tenant, c'est-à-dire ceux qui
+        ont au moins un titulaire : exactement ce qui compte ici. Permission : Directory.Read.All
+        (déjà accordée, DEC-001). Non couverts (docs/known-limits.md) : attributions
+        « éligibles » PIM (licence Entra P2, absente du tenant Azure Free), attributions
+        limitées à une unité administrative, rôles personnalisés."""
+        try:
+            roles = await self._get_all_pages(
+                f"{GRAPH_BASE}/directoryRoles?$select=id,displayName,roleTemplateId,description"
+            )
+            events = []
+            for role in roles:
+                members = await self._get_all_pages(
+                    f"{GRAPH_BASE}/directoryRoles/{role['id']}/members?$select=id,displayName"
+                )
+                events.append(
+                    RawEvent(
+                        event_id=str(uuid.uuid4()),
+                        tenant_id=self.tenant_id,
+                        source="entra_id",
+                        event_type=EventType.NODE_CREATED,
+                        timestamp=datetime.now(UTC),
+                        raw_data={
+                            "object_type": "directory_role",
+                            "record": role,
+                            "members": [
+                                {
+                                    "id": m["id"],
+                                    "type": str(m.get("@odata.type", "")).rsplit(".", 1)[-1],
+                                }
+                                for m in members
+                                if m.get("id")
+                            ],
+                        },
+                    )
+                )
+            return events
+        except Exception as e:
+            raise EntraRoleScanError(
+                f"rôles Entra illisibles ({type(e).__name__}: {e}) -- permission "
+                "Directory.Read.All requise, ou ENTRA_SCAN_ROLES=false pour s'en passer"
+            ) from e
 
     async def _pull_groups(self) -> list[RawEvent]:
         """CIS-005 (DEC-044) : groupes + membres utilisateurs DIRECTS.

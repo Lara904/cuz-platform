@@ -26,6 +26,7 @@ def test_rule_count_matches_defined_rules():
         "K8S-PRIV-001",
         "IAM-001",
         "OAUTH-LATERAL-001",
+        "IAM-PRIV-NO-MFA-001",
         "ATTACK-PATH-001-PARTIAL",
         "DORA-THIRD-PARTY-001",
         "DORA-CONCENTRATION-001",

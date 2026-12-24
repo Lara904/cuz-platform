@@ -49,6 +49,11 @@ RULE_TRIGGERS: dict[str, Trigger] = {
     "STORAGE-PUBLIC-001": Trigger(node_types=_t("STORAGE")),
     "K8S-PRIV-001": Trigger(node_types=_t("CONTAINER")),
     "IAM-001": Trigger(node_types=_t("USER")),
+    "IAM-PRIV-NO-MFA-001": Trigger(  # DEC-052
+        node_types=_t("USER", "ROLE"),
+        edge_types=_t("MEMBER_OF", "HAS_ROLE", "ALLOWS"),
+        node_props=_t("has_mfa", "account_enabled", "is_admin", "contains_pii"),
+    ),
     "OAUTH-LATERAL-001": Trigger(
         node_types=_t("SERVICE_ACCOUNT", "ROLE", "STORAGE"),
         edge_types=_t("HAS_ROLE", "ALLOWS"),

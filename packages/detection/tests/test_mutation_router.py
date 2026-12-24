@@ -151,7 +151,8 @@ def test_edge_depends_on_routes_attack_path_only():
 
 def test_network_edge_does_not_route_node_only_rules():
     ids = affected_rule_ids(_edge_event(EdgeType.ALLOWS))
-    assert ids == ["OAUTH-LATERAL-001"]
+    # DEC-052 : ALLOWS fait aussi partie du chemin de IAM-PRIV-NO-MFA-001
+    assert ids == ["IAM-PRIV-NO-MFA-001", "OAUTH-LATERAL-001"]
 
 
 def test_storage_mutation_routes_storage_public():
@@ -222,7 +223,8 @@ def test_batch_runs_each_rule_once():
     router, calls = _router()
     events = [_node_event(NodeType.USER) for _ in range(50)]
     result = router.run_on_mutations(TENANT, events)
-    assert result.rules_run == len(calls) == 3  # IAM-001, ATTACK-PATH-001-PARTIAL, CIS-005
+    # IAM-001, ATTACK-PATH-001-PARTIAL, CIS-005, IAM-PRIV-NO-MFA-001 (DEC-052)
+    assert result.rules_run == len(calls) == 4
 
 
 def test_batch_unions_rules_of_different_mutations():
@@ -230,7 +232,7 @@ def test_batch_unions_rules_of_different_mutations():
     result = router.run_on_mutations(
         TENANT, [_node_event(NodeType.USER), _edge_event(EdgeType.ALLOWS)]
     )
-    assert result.rules_run == len(calls) == 4  # + OAUTH-LATERAL-001
+    assert result.rules_run == len(calls) == 5  # + OAUTH-LATERAL-001
 
 
 def test_batch_with_nothing_routed_opens_no_session():
